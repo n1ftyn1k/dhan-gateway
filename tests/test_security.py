@@ -86,5 +86,5 @@ class TestBrowserLogin:
 
     def test_logout(self, client):
         client.post("/auth/login", data={"api_key": TEST_API_KEY})
-        client.get("/auth/logout")
+        client.post("/auth/logout")
         assert client.get("/auth/manual").status_code == 302

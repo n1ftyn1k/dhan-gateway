@@ -1,8 +1,9 @@
 """
 Health check and monitoring routes for dhan-gateway.
 
-/health, /ready and /liveness are unauthenticated (for container probes) and
-expose no account detail; /metrics requires the gateway API key.
+/health, /ready and /liveness are unauthenticated (for container probes): they
+are read-only and say nothing about the token or account. Token detail is
+behind the API key in /metrics and /api/v1/auth/status.
 """
 
 import logging
@@ -41,9 +42,6 @@ def health_check():
         # Test cache system
         cache_health = cache_manager.health_check()
 
-        # Get token status
-        token_status = token_manager.get_status()
-
         # Overall health determination
         overall_healthy = db_healthy and cache_health.get("available", False)
 
@@ -62,11 +60,6 @@ def health_check():
                 "cache": {
                     "status": "healthy" if cache_health.get("available", False) else "unhealthy",
                     "backend": cache_health.get("backend")
-                },
-                "token_manager": {
-                    "status": "healthy" if token_status.get("has_token", False) else "warning",
-                    "has_valid_token": token_status.get("is_valid", False),
-                    "requires_refresh": token_status.get("requires_refresh", True)
                 }
             }
         }

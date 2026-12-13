@@ -6,8 +6,11 @@ Every route except the container probes requires the gateway API key, sent as
 /auth/ additionally accept a signed session cookie obtained at /auth/login.
 The session cookie is deliberately NOT accepted on /api/ routes, so a browser
 that is logged in to the token page cannot be tricked into API calls (CSRF).
+The session stores an HMAC of the API key, so rotating the key ends every
+browser session.
 """
 
+import hashlib
 import hmac
 import time
 
@@ -28,6 +31,18 @@ def api_key_matches(candidate: str | None) -> bool:
     if not candidate or not expected:
         return False
     return hmac.compare_digest(candidate.encode(), expected.encode())
+
+
+def session_proof() -> str:
+    """Value stored in the session at login; changes whenever GATEWAY_API_KEY does."""
+    return hmac.new(
+        (config.SECRET_KEY or '').encode(), (config.GATEWAY_API_KEY or '').encode(), hashlib.sha256
+    ).hexdigest()
+
+
+def session_is_valid() -> bool:
+    proof = session.get(SESSION_FLAG)
+    return isinstance(proof, str) and hmac.compare_digest(proof, session_proof())
 
 
 def _supplied_key() -> str | None:
@@ -51,7 +66,7 @@ def require_api_key():
         return None
 
     if request.blueprint == BROWSER_BLUEPRINT:
-        if session.get(SESSION_FLAG):
+        if session_is_valid():
             return None
         if not request.path.endswith('.json'):
             return redirect('/auth/login')

@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 from flask import Blueprint, jsonify, redirect, render_template_string, request, session
 
 from dhan_gateway.config import get_config
-from dhan_gateway.security import SESSION_FLAG, api_key_matches
+from dhan_gateway.security import SESSION_FLAG, api_key_matches, session_proof
 from dhan_gateway.token_manager import token_manager
 
 _config = get_config()
@@ -22,6 +22,25 @@ _config = get_config()
 logger = logging.getLogger(__name__)
 
 manual_auth_bp = Blueprint('manual_auth', __name__, url_prefix='/auth')
+
+CONSENT_PENDING = 'consent_pending'
+CONSENT_MAX_AGE_SECONDS = 15 * 60
+
+# The pages are self-contained (inline CSS/JS, no external assets)
+CONTENT_SECURITY_POLICY = (
+    "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
+    "connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+)
+
+
+@manual_auth_bp.after_request
+def harden_response(response):
+    """Token pages must not be cached, framed, or leak their URL as a referer."""
+    response.headers['Cache-Control'] = 'no-store'
+    response.headers['X-Frame-Options'] = 'DENY'
+    response.headers['Content-Security-Policy'] = CONTENT_SECURITY_POLICY
+    response.headers['Referrer-Policy'] = 'no-referrer'
+    return response
 
 
 LOGIN_PAGE = """
@@ -142,6 +161,7 @@ MANUAL_AUTH_PAGE = """
 
         <button onclick="window.location.href='/auth/initiate'">Generate New Token</button>
         <button class="secondary" onclick="refreshNow()">Refresh Status</button>
+        <form method="post" action="/auth/logout"><button class="secondary" type="submit">Sign out</button></form>
     </div>
 
 <script>
@@ -460,14 +480,16 @@ def login():
     """Exchange the gateway API key for a signed session cookie (browser pages only)."""
     if request.method == 'POST':
         if api_key_matches(request.form.get('api_key')):
-            session[SESSION_FLAG] = True
+            session.clear()
+            session[SESSION_FLAG] = session_proof()
+            session.permanent = True
             return redirect('/auth/manual')
         logger.warning("Failed browser login attempt")
         return render_template_string(LOGIN_PAGE, error="Invalid API key"), 401
     return render_template_string(LOGIN_PAGE, error=None)
 
 
-@manual_auth_bp.route('/logout', methods=['GET'])
+@manual_auth_bp.route('/logout', methods=['POST'])
 def logout():
     """Clear the browser session."""
     session.clear()
@@ -490,6 +512,9 @@ def initiate_manual_oauth():
 
         if result["success"]:
             auth_url = result["auth_url"]
+            # Dhan's consent flow has no `state` parameter to round-trip, so the
+            # callback is bound to this browser session instead.
+            session[CONSENT_PENDING] = time.time()
             logger.info("Manual OAuth initiated, redirecting to Dhan login")
             return redirect(auth_url)
         else:
@@ -509,6 +534,14 @@ def oauth_callback():
     """
     try:
         token_id = request.args.get('tokenId')
+
+        started = session.pop(CONSENT_PENDING, None)
+        if not isinstance(started, (int, float)) or time.time() - started > CONSENT_MAX_AGE_SECONDS:
+            logger.warning("Callback received without a login started from this browser session")
+            return render_template_string(
+                ERROR_PAGE,
+                error_message="This login was not started from this browser session. Please try again."
+            ), 400
 
         if not token_id:
             logger.error("Callback received without tokenId")

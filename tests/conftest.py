@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 import pyotp
 import pytest
 
-TEST_API_KEY = "test-gateway-api-key"
+TEST_API_KEY = "test-gateway-api-key-0123456789abcdef"
 
 os.environ.update({
     "DATABASE_URL": f"sqlite:///{tempfile.mkdtemp(prefix='dhan-gateway-tests-')}/test.db",

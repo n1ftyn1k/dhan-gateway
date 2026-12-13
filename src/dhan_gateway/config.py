@@ -6,7 +6,10 @@ directory is loaded if present). Importing this module never raises; the
 server validates what it needs at startup via `Config.validate_server_config()`.
 """
 
+import logging
 import os
+import re
+from zoneinfo import ZoneInfo
 
 from dotenv import find_dotenv, load_dotenv
 
@@ -15,6 +18,8 @@ load_dotenv(find_dotenv(usecwd=True))
 
 # Shipped in the pre-open-source code; refuse to sign sessions with it.
 INSECURE_SECRET_KEYS = {'dhanhq-api-service-secret-key', 'change-me'}
+MIN_API_KEY_LENGTH = 32
+_HH_MM = re.compile(r'^([01]\d|2[0-3]):[0-5]\d$')
 
 
 class ConfigError(Exception):
@@ -27,6 +32,15 @@ def _bool(name: str, default: str = 'false') -> bool:
 
 def _csv(name: str) -> list:
     return [item.strip() for item in os.getenv(name, '').split(',') if item.strip()]
+
+
+def parse_backoff(value: str) -> list:
+    """Parse "150,180" into [150, 180]; [] if malformed (reported by validate_server_config)."""
+    try:
+        seconds = [int(item) for item in value.split(',')]
+    except ValueError:
+        return []
+    return seconds if all(s > 0 for s in seconds) else []
 
 
 class Config:
@@ -43,7 +57,7 @@ class Config:
     # Security
     GATEWAY_API_KEY = os.getenv('GATEWAY_API_KEY')
     SECRET_KEY = os.getenv('FLASK_SECRET_KEY')
-    SESSION_COOKIE_SECURE = _bool('SESSION_COOKIE_SECURE')
+    SESSION_COOKIE_SECURE = _bool('SESSION_COOKIE_SECURE', str(SERVICE_PUBLIC_URL.startswith('https://')))
     CORS_ORIGINS = _csv('CORS_ORIGINS')
 
     # Storage
@@ -75,12 +89,13 @@ class Config:
     TOKEN_REFRESH_BUFFER_MINUTES = 30
 
     # Auto-renewal (Dhan generateAccessToken API with TOTP + PIN)
-    AUTO_RENEWAL_ENABLED = _bool('AUTO_RENEWAL_ENABLED')
+    # On by default once the TOTP secret and PIN are both configured
+    AUTO_RENEWAL_ENABLED = _bool('AUTO_RENEWAL_ENABLED', str(bool(DHANHQ_TOTP_SECRET and DHANHQ_PIN)))
     AUTO_RENEWAL_TIME = os.getenv('AUTO_RENEWAL_TIME', '07:15')  # HH:MM in TIMEZONE
     AUTO_RENEWAL_MAX_ATTEMPTS = int(os.getenv('AUTO_RENEWAL_MAX_ATTEMPTS', 3))
-    AUTO_RENEWAL_BACKOFF_SECONDS = [
-        int(x) for x in os.getenv('AUTO_RENEWAL_BACKOFF_SECONDS', '150,180').split(',')
-    ]
+    AUTO_RENEWAL_BACKOFF_SECONDS = parse_backoff(os.getenv('AUTO_RENEWAL_BACKOFF_SECONDS', '150,180'))
+    # One more renewal run this long after a run exhausts its attempts (0 = off)
+    AUTO_RENEWAL_LATE_RETRY_MINUTES = int(os.getenv('AUTO_RENEWAL_LATE_RETRY_MINUTES', 30))
 
     # Notifications
     NOTIFY_CHANNELS = [c.lower() for c in _csv('NOTIFY_CHANNELS')]  # smtp, webhook, telegram
@@ -107,11 +122,27 @@ class Config:
                 "GATEWAY_API_KEY is required: every API route is protected by it. "
                 "Generate one with: python -c \"import secrets; print(secrets.token_urlsafe(32))\""
             )
+        elif len(cls.GATEWAY_API_KEY) < MIN_API_KEY_LENGTH:
+            problems.append(
+                f"GATEWAY_API_KEY must be at least {MIN_API_KEY_LENGTH} characters. "
+                "Generate one with: python -c \"import secrets; print(secrets.token_urlsafe(32))\""
+            )
         if not cls.SECRET_KEY or cls.SECRET_KEY in INSECURE_SECRET_KEYS:
             problems.append(
                 "FLASK_SECRET_KEY is required and must not be a known default: it signs the "
                 "browser session cookie. Generate one with: python -c \"import secrets; print(secrets.token_hex(32))\""
             )
+        for name in ('AUTO_RENEWAL_TIME', 'NOTIFY_REMINDER_TIME'):
+            if not _HH_MM.match(getattr(cls, name) or ''):
+                problems.append(f"{name} must be HH:MM in 24-hour time (e.g. 07:15), got {getattr(cls, name)!r}.")
+        if not cls.AUTO_RENEWAL_BACKOFF_SECONDS:
+            problems.append(
+                "AUTO_RENEWAL_BACKOFF_SECONDS must be comma-separated positive integers (e.g. 150,180)."
+            )
+        try:
+            ZoneInfo(cls.TIMEZONE)
+        except Exception:
+            problems.append(f"TIMEZONE must be an IANA timezone name (e.g. Asia/Kolkata), got {cls.TIMEZONE!r}.")
         if problems:
             raise ConfigError("Refusing to start:\n  - " + "\n  - ".join(problems))
 
@@ -129,3 +160,20 @@ class Config:
 def get_config():
     """Get the configuration class."""
     return Config
+
+
+def setup_logging():
+    """Configure logging without ever letting HTTP client libraries log request lines.
+
+    LOG_LEVEL applies to the `dhan_gateway` loggers only. urllib3 logs every
+    request line at DEBUG, and those URLs carry the PIN, TOTP code and
+    Telegram bot token, so its loggers are pinned at WARNING.
+    """
+    logging.basicConfig(
+        level=logging.INFO,
+        format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+        datefmt='%Y-%m-%d %H:%M:%S',
+    )
+    logging.getLogger('dhan_gateway').setLevel(getattr(logging, Config.LOG_LEVEL.upper(), logging.INFO))
+    for name in ('urllib3', 'requests'):
+        logging.getLogger(name).setLevel(logging.WARNING)

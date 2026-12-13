@@ -10,22 +10,14 @@ import logging
 import os
 import sys
 import time
+from datetime import timedelta
 
 from dhan_gateway import __version__
-from dhan_gateway.config import ConfigError, get_config
+from dhan_gateway.config import ConfigError, get_config, setup_logging
 
 config = get_config()
 
 logger = logging.getLogger('dhan_gateway')
-
-
-def setup_logging():
-    """Configure root logging once."""
-    logging.basicConfig(
-        level=getattr(logging, config.LOG_LEVEL.upper(), logging.INFO),
-        format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
-        datefmt='%Y-%m-%d %H:%M:%S',
-    )
 
 
 def create_app(start_scheduler: bool = True):
@@ -53,6 +45,7 @@ def create_app(start_scheduler: bool = True):
     app.config['SESSION_COOKIE_HTTPONLY'] = True
     app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
     app.config['SESSION_COOKIE_SECURE'] = config.SESSION_COOKIE_SECURE
+    app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(hours=12)
 
     setup_logging()
     logger.info(f"Starting dhan-gateway {__version__}")
@@ -178,12 +171,28 @@ def create_app(start_scheduler: bool = True):
     return app
 
 
-def main():
-    """Console entry point (`dhan-gateway`): validate config, then exec gunicorn.
+def gunicorn_args() -> list:
+    """gunicorn command line.
 
     One worker, always: the scheduler lives in the worker process, and a second
     worker would run a second scheduler and double-fire the token renewal.
+    The access log format omits the query string and referer, which can carry
+    the consent flow's tokenId.
     """
+    return [
+        '--workers', '1',
+        '--threads', os.getenv('GUNICORN_THREADS', '4'),
+        '--bind', f'{config.SERVICE_HOST}:{config.SERVICE_PORT}',
+        '--timeout', '120',
+        '--access-logfile', '-',
+        '--access-logformat', '%(h)s %(t)s "%(m)s %(U)s %(H)s" %(s)s %(b)s "%(a)s"',
+        '--error-logfile', '-',
+        'dhan_gateway.wsgi:app',
+    ]
+
+
+def main():
+    """Console entry point (`dhan-gateway`): validate config, then exec gunicorn."""
     try:
         config.validate_server_config()
     except ConfigError as e:
@@ -194,16 +203,7 @@ def main():
         print('dhan-gateway: the server needs extra packages: pip install "dhan-gateway[server]"', file=sys.stderr)
         sys.exit(2)
 
-    os.execvp(sys.executable, [
-        sys.executable, '-m', 'gunicorn',
-        '--workers', '1',
-        '--threads', os.getenv('GUNICORN_THREADS', '4'),
-        '--bind', f'{config.SERVICE_HOST}:{config.SERVICE_PORT}',
-        '--timeout', '120',
-        '--access-logfile', '-',
-        '--error-logfile', '-',
-        'dhan_gateway.wsgi:app',
-    ])
+    os.execvp(sys.executable, [sys.executable, '-m', 'gunicorn', *gunicorn_args()])
 
 
 if __name__ == '__main__':

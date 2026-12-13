@@ -194,9 +194,13 @@ def save_token(access_token: str, client_id: str, client_name: str = None,
         db.close()
 
 
-def get_active_token() -> Optional[DhanHQToken]:
+def get_active_token(touch: bool = True) -> Optional[DhanHQToken]:
     """
     Get currently active token that hasn't expired.
+
+    Args:
+        touch: Record the read in last_used. False for status checks, which
+            must not write to the database.
 
     Returns:
         DhanHQToken or None: Active token if available
@@ -210,13 +214,9 @@ def get_active_token() -> Optional[DhanHQToken]:
             DhanHQToken.expires_at > current_time
         ).order_by(DhanHQToken.created_at.desc()).first()
 
-        if token:
-            # Update last_used timestamp
+        if token and touch:
             token.last_used = current_time
             db.commit()
-            logger.debug(f"Active token found. ID: {token.id}")
-        else:
-            logger.warning("No active token found")
 
         return token
 
@@ -234,7 +234,7 @@ def get_token_status() -> Dict[str, Any]:
     Returns:
         Dict with token status details including renewal tracking
     """
-    token = get_active_token()
+    token = get_active_token(touch=False)
 
     if not token:
         return {

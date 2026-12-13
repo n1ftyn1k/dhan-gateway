@@ -22,8 +22,9 @@ def main(argv=None) -> int:
     sub.add_parser('get', help='print the active access token to stdout')
     args = parser.parse_args(argv)
 
-    # Keep stdout clean for `get`; logs go to stderr
+    # Keep stdout clean for `get`; logs go to stderr. Warnings only, whatever LOG_LEVEL says.
     logging.basicConfig(level=logging.WARNING, stream=sys.stderr)
+    logging.getLogger('urllib3').setLevel(logging.WARNING)
 
     from dhan_gateway.config import get_config
     from dhan_gateway.database import get_active_token, init_database
