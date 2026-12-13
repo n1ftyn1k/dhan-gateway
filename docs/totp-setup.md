@@ -25,8 +25,9 @@ In `.env`:
 DHANHQ_CLIENT_ID=1000000001
 DHANHQ_PIN=<your Dhan PIN>
 DHANHQ_TOTP_SECRET=<the Base32 text code from step 4>
-AUTO_RENEWAL_ENABLED=true
 ```
+
+Daily auto-renewal switches on by itself once the secret and PIN are both set (`AUTO_RENEWAL_ENABLED=false` turns it off).
 
 The secret is Base32: letters `A–Z` and digits `2–7`. Spaces are ignored.
 

@@ -13,7 +13,7 @@ v0.1 is deliberately small: token ownership and renewal, option chain / expiry /
 - **Websocket relay.** One upstream Dhan market-feed connection fanned out to many local websocket/SSE clients.
 - **Multi-account.** Several Dhan accounts in one gateway, each with its own credentials, token, limiter and API key scope.
 
-Also under consideration: trading endpoints (orders, positions, funds) behind an explicit opt-in flag, per-client API keys with scopes, and on-demand renewal when a request finds the token expired.
+Also under consideration: brute-force throttling for the API key and login page, trading endpoints (orders, positions, funds) behind an explicit opt-in flag, per-client API keys with scopes, and on-demand renewal when a request finds the token expired.
 
 ## Good first issues
 
@@ -26,8 +26,8 @@ Follow the existing pattern: config in `config.py`, entry in `.env.example`, a t
 
 ### MIDCPNIFTY and BANKEX symbols
 
-Supported symbols are a hard-coded map in `dhanhq_client.py` (`security_mappings`) plus validation lists in `routes/option_chain.py` and `routes/ohlc.py`. Add MIDCPNIFTY and BANKEX with the correct security IDs and segments from Dhan's instrument master.
-Bonus: collapse the three duplicated lists into one. Include a mapping test.
+Supported symbols are a hard-coded map in `dhanhq_client.py` (`security_mappings`) plus `SUPPORTED_SYMBOLS` in `routes/_common.py`. Add MIDCPNIFTY and BANKEX with the correct security IDs and segments from Dhan's instrument master.
+Bonus: derive the route list from the client map so there is one source of truth. Include a mapping test.
 
 ### Example clients: curl, Node, n8n, Google Sheets
 
@@ -46,7 +46,7 @@ Until then, a dashboard built on the JSON `/metrics` endpoint via the Infinity d
 
 ### Tests for cache_manager and OHLC
 
-`tests/test_cache.py` covers the in-process fallback only. Add tests for the Redis path (mock the client), cache key construction and per-type TTLs, and route-level tests for the three `/api/v1/ohlc/*` endpoints: parameter validation, default dates, cache hit vs. miss, upstream error mapping.
+`tests/test_cache.py` covers the in-process fallback only. Add tests for the Redis path (mock the client), cache key construction and per-type TTLs. `tests/test_market_routes.py` covers the main OHLC paths; extend it with default date handling, intraday upstream payloads and the response mapping in `get_historical_data`.
 All offline: patch `dhanhq_client._make_request`.
 
 ### Type hints + mypy

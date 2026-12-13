@@ -16,6 +16,9 @@ docker compose logs -f gateway
 
 The provided `docker-compose.yml` publishes `127.0.0.1:5003`, stores SQLite in the named volume `gateway-data`, runs as a non-root user and has a container healthcheck (`/liveness`).
 
+- **Ports:** inside the container the server always listens on `0.0.0.0:5003`; compose pins this, so `SERVICE_HOST` / `SERVICE_PORT` in `.env` have no effect under compose. To publish a different host port set `GATEWAY_HOST_PORT=8080` in `.env`.
+- **Until v0.1.0 is published** the image is not on GHCR yet: use `docker compose up -d --build`.
+
 - **Redis cache:** set `REDIS_URL=redis://redis:6379/0` in `.env`, then `docker compose --profile redis up -d`. Without it the cache is in-process, which is fine for a single instance; it simply starts empty after a restart.
 - **PostgreSQL:** set `DATABASE_URL=postgresql://user:password@host:5432/db`. Tables are created automatically on startup. The image already contains the driver.
 - **Upgrades:** `docker compose pull && docker compose up -d`. Pin a version tag (`ghcr.io/n1ftyn1k/dhan-gateway:0.1`) instead of `latest` if you want upgrades to be deliberate.
@@ -26,8 +29,9 @@ Only needed if clients are not on the same host. The proxy must terminate TLS an
 
 ```dotenv
 SERVICE_PUBLIC_URL=https://dhan.example.com
-SESSION_COOKIE_SECURE=true
 ```
+
+With an `https://` public URL the session cookie is marked `Secure` automatically (`SESSION_COOKIE_SECURE` overrides this).
 
 ### Caddy with basic auth
 
