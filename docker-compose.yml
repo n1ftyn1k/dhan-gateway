@@ -7,9 +7,15 @@ services:
     image: ghcr.io/n1ftyn1k/dhan-gateway:latest
     build: .
     env_file: .env
+    environment:
+      # Inside the container the server must listen on 0.0.0.0:5003, whatever
+      # SERVICE_HOST / SERVICE_PORT say in .env (those are for non-Docker runs).
+      SERVICE_HOST: 0.0.0.0
+      SERVICE_PORT: 5003
     ports:
       # Loopback only. Put a reverse proxy with TLS in front before exposing it.
-      - "127.0.0.1:5003:5003"
+      # Change the host port with GATEWAY_HOST_PORT (in .env or the shell).
+      - "127.0.0.1:${GATEWAY_HOST_PORT:-5003}:5003"
     volumes:
       - gateway-data:/app/data
     restart: unless-stopped
