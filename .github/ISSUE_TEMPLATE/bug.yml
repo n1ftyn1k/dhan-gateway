@@ -1,0 +1,57 @@
+name: Bug report
+description: Something in dhan-gateway does not work as documented
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Remove secrets before posting**: access tokens, PIN, TOTP secret, `GATEWAY_API_KEY`, client ID.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, what you got instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. docker compose up -d
+        2. curl -H "X-API-Key: ..." http://127.0.0.1:5003/api/v1/...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs
+      description: Output of `docker compose logs gateway` (redacted).
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: dhan-gateway version
+      placeholder: "0.1.0 (see GET /health)"
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How do you run it?
+      options:
+        - Docker image / docker compose
+        - pip install
+        - From source
+    validations:
+      required: true
+  - type: dropdown
+    id: storage
+    attributes:
+      label: Storage and cache
+      multiple: true
+      options:
+        - SQLite (default)
+        - PostgreSQL
+        - In-process cache (default)
+        - Redis
