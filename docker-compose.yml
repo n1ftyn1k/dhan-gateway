@@ -1,0 +1,25 @@
+# Quickstart:  cp .env.example .env  &&  edit .env  &&  docker compose up -d
+# With Redis:  set REDIS_URL=redis://redis:6379/0 in .env, then
+#              docker compose --profile redis up -d
+
+services:
+  gateway:
+    image: ghcr.io/n1ftyn1k/dhan-gateway:latest
+    build: .
+    env_file: .env
+    ports:
+      # Loopback only. Put a reverse proxy with TLS in front before exposing it.
+      - "127.0.0.1:5003:5003"
+    volumes:
+      - gateway-data:/app/data
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    profiles: ["redis"]
+    # Pure cache: no persistence needed
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    restart: unless-stopped
+
+volumes:
+  gateway-data:

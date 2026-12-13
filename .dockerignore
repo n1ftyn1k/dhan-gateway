@@ -1,0 +1,18 @@
+# Keep the build context to what the image needs: pyproject.toml, README.md, LICENSE, src/
+.git
+.github
+.venv
+.env
+.env.*
+data
+docs
+tests
+dist
+build
+**/__pycache__
+**/*.py[cod]
+.pytest_cache
+.ruff_cache
+Dockerfile
+docker-compose.yml
+.dockerignore
