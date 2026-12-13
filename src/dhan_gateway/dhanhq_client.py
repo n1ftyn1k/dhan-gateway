@@ -8,7 +8,7 @@ rate limiting, retries, and error handling.
 import logging
 import threading
 import time
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
 import requests
@@ -27,6 +27,41 @@ config = get_config()
 class DhanHQError(Exception):
     """Custom exception for DhanHQ API errors."""
     pass
+
+
+class DhanHQTokenError(DhanHQError):
+    """No usable access token: none stored, or Dhan rejected it."""
+    pass
+
+
+def pick_strike_by_delta(option_chain: List[Dict[str, Any]], target_delta: float,
+                         option_type: str) -> Optional[Dict[str, Any]]:
+    """
+    Find the strike whose delta is closest to the target.
+
+    Args:
+        option_chain: The `option_chain` list returned by get_option_chain()
+        target_delta: Target delta; the sign is ignored (0.3 and -0.3 are the same request)
+        option_type: "CE" for call or "PE" for put
+
+    Returns:
+        The matching strike entry, or None. Strikes with a missing or zero delta
+        (Dhan sends no greeks for illiquid strikes) are never selected.
+    """
+    side = option_type.lower()
+    target = -abs(target_delta) if side == "pe" else abs(target_delta)
+
+    best = None
+    best_diff = float('inf')
+    for strike in option_chain:
+        delta = (strike.get(side) or {}).get("delta")
+        if not delta:
+            continue
+        diff = abs(float(delta) - target)
+        if diff < best_diff:
+            best_diff = diff
+            best = strike
+    return best
 
 
 class DhanHQClient:
@@ -85,9 +120,7 @@ class DhanHQClient:
         # Get valid token
         access_token = token_manager.get_valid_token()
         if not access_token:
-            raise DhanHQError("No valid access token available")
-
-        self._wait_for_rate_limit()
+            raise DhanHQTokenError("No valid access token available")
 
         url = f"{self.base_url}{endpoint}"
         headers = {
@@ -97,6 +130,8 @@ class DhanHQClient:
         }
 
         for attempt in range(max_retries):
+            # Inside the loop: retries count against Dhan's rate limit too
+            self._wait_for_rate_limit()
             try:
                 logger.debug(f"DhanHQ API request to {endpoint} (attempt {attempt + 1}/{max_retries})")
                 start_time = time.time()
@@ -131,15 +166,9 @@ class DhanHQClient:
                         continue
 
                 elif response.status_code == 401:
-                    logger.error("Authentication failed: Invalid access token")
-                    # Try to refresh token for next attempt
-                    if attempt < max_retries - 1:
-                        logger.info("Attempting to refresh token...")
-                        new_token = token_manager.get_valid_token()
-                        if new_token:
-                            headers['access-token'] = new_token
-                            continue
-                    raise DhanHQError("Authentication failed: Invalid or expired token")
+                    # Retrying with the same token cannot succeed
+                    logger.error("Authentication failed: DhanHQ rejected the access token")
+                    raise DhanHQTokenError("DhanHQ rejected the access token")
 
                 elif response.status_code == 429:
                     logger.warning("Rate limit hit, waiting before retry...")
@@ -379,67 +408,6 @@ class DhanHQClient:
         except Exception as e:
             raise DhanHQError(f"Failed to get option chain for {symbol} {expiry_date}: {str(e)}") from e
 
-    def find_strike_by_delta(self, symbol: str, expiry_date: str, target_delta: float,
-                           option_type: str) -> Optional[float]:
-        """
-        Find strike price closest to target delta value.
-
-        Args:
-            symbol: Trading symbol (e.g., "NIFTY", "BANKNIFTY")
-            expiry_date: Expiry date in YYYY-MM-DD format
-            target_delta: Target delta value (e.g., 0.5 for 50 delta)
-            option_type: "CE" for call or "PE" for put
-
-        Returns:
-            Strike price with closest delta, or None if not found
-
-        Raises:
-            DhanHQError: If API call fails
-        """
-        try:
-            option_data = self.get_option_chain(symbol, expiry_date)
-            option_chain = option_data["option_chain"]
-
-            # For PUT options, target delta should be negative
-            if option_type.upper() == "PE" and target_delta > 0:
-                target_delta = -target_delta
-
-            best_strike = None
-            min_delta_diff = float('inf')
-
-            for strike_data in option_chain:
-                strike_price = strike_data.get("strikePrice")
-
-                # Get the appropriate option data (CE or PE)
-                if option_type.upper() == "CE":
-                    option_info = strike_data.get("ce", {})
-                else:
-                    option_info = strike_data.get("pe", {})
-
-                if not option_info:
-                    continue
-
-                # Extract delta value
-                delta = option_info.get("delta")
-                if delta is None:
-                    continue
-
-                # Calculate delta difference
-                delta_diff = abs(float(delta) - target_delta)
-                if delta_diff < min_delta_diff:
-                    min_delta_diff = delta_diff
-                    best_strike = strike_price
-
-            if best_strike:
-                logger.debug(f"Found strike {best_strike} for {target_delta} delta {option_type}")
-                return float(best_strike)
-            else:
-                logger.warning(f"No strike found for {target_delta} delta {option_type}")
-                return None
-
-        except Exception as e:
-            raise DhanHQError(f"Error finding strike by delta: {str(e)}") from e
-
     def get_historical_data(self, symbol: str, from_date: str, to_date: str,
                            interval: Optional[str] = None) -> List[Dict[str, Any]]:
         """
@@ -448,7 +416,7 @@ class DhanHQClient:
         Args:
             symbol: Symbol name (NIFTY, BANKNIFTY, etc.)
             from_date: Start date in 'YYYY-MM-DD' format
-            to_date: End date in 'YYYY-MM-DD' format
+            to_date: End date in 'YYYY-MM-DD' format, inclusive
             interval: For intraday data - '1', '5', '15', '25', '60' (minutes)
                      None for daily data
 
@@ -475,7 +443,8 @@ class DhanHQClient:
                 "expiryCode": 0,
                 "oi": False,
                 "fromDate": from_date,
-                "toDate": to_date
+                # Dhan's daily toDate is non-inclusive; ours is inclusive
+                "toDate": (date.fromisoformat(to_date) + timedelta(days=1)).isoformat()
             }
         else:
             # Intraday historical data

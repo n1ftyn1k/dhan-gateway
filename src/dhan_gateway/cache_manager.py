@@ -291,10 +291,10 @@ def get_cached_option_chain(symbol: str, expiry: str) -> Optional[Dict[str, Any]
 
 
 def cache_ohlc_data(symbol: str, interval: str, from_date: str, to_date: str,
-                   data: List[Dict[str, Any]]) -> bool:
-    """Cache OHLC data."""
+                   data: List[Dict[str, Any]], ttl_seconds: int = None) -> bool:
+    """Cache OHLC data (ttl_seconds overrides CACHE_OHLC_TTL, e.g. for ranges still in progress)."""
     cache_data = {"data": data, "cached_at": datetime.now().isoformat()}
-    return cache_manager.set("ohlc", cache_data, symbol=symbol, interval=interval,
+    return cache_manager.set("ohlc", cache_data, ttl_seconds, symbol=symbol, interval=interval,
                            from_date=from_date, to_date=to_date)
 
 
