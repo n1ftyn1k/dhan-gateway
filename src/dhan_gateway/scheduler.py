@@ -7,6 +7,7 @@ with N gunicorn workers there would be N schedulers and every cron job
 """
 
 import logging
+from datetime import datetime, timedelta, timezone
 
 from apscheduler.schedulers.background import BackgroundScheduler
 
@@ -21,6 +22,8 @@ from dhan_gateway.token_manager import token_manager
 
 logger = logging.getLogger(__name__)
 config = get_config()
+
+_scheduler = None
 
 
 def send_daily_reminder_job():
@@ -41,8 +44,30 @@ def send_daily_reminder_job():
         logger.error(f"Daily reminder job failed ({type(e).__name__})")
 
 
-def daily_token_renewal_job():
-    """Generate a fresh token via TOTP + PIN, with retries, and notify the outcome."""
+def _schedule_late_retry():
+    """Queue one more renewal run after a run exhausted its attempts."""
+    minutes = config.AUTO_RENEWAL_LATE_RETRY_MINUTES
+    if _scheduler is None or minutes <= 0:
+        return
+    _scheduler.add_job(
+        func=daily_token_renewal_job,
+        kwargs={'allow_late_retry': False},
+        trigger="date",
+        run_date=datetime.now(timezone.utc) + timedelta(minutes=minutes),
+        id='renewal_late_retry_job',
+        name='Late retry of token renewal',
+        replace_existing=True,
+    )
+    logger.info(f"Scheduled one more renewal attempt in {minutes} minutes")
+
+
+def daily_token_renewal_job(allow_late_retry: bool = True):
+    """Generate a fresh token via TOTP + PIN, with retries, and notify the outcome.
+
+    If every attempt fails for a transient reason, one later run is scheduled
+    (AUTO_RENEWAL_LATE_RETRY_MINUTES). Terminal failures such as a wrong PIN
+    are never retried automatically.
+    """
     try:
         logger.info("Starting scheduled token renewal")
         result = token_manager.renew_token_with_retry(
@@ -58,14 +83,18 @@ def daily_token_renewal_job():
             err = result.get('error', 'unknown')
             logger.error(f"Scheduled renewal failed after {attempts} attempt(s): {err}")
             send_renewal_failure(error_detail=err, attempts=attempts)
+            if allow_late_retry and not result.get("terminal"):
+                _schedule_late_retry()
 
     except Exception as e:
         logger.error(f"Renewal job crashed ({type(e).__name__})")
+        send_renewal_failure(error_detail=f"Internal error ({type(e).__name__})", attempts=0)
 
 
 def start_scheduler() -> BackgroundScheduler:
     """Start the background scheduler and register the daily jobs."""
-    scheduler = BackgroundScheduler(timezone=config.TIMEZONE)
+    global _scheduler
+    scheduler = _scheduler = BackgroundScheduler(timezone=config.TIMEZONE)
 
     if config.AUTO_RENEWAL_ENABLED:
         hour, minute = map(int, config.AUTO_RENEWAL_TIME.split(':'))

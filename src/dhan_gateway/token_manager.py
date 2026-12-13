@@ -13,6 +13,7 @@ type names are logged.
 import base64
 import json
 import logging
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional, Tuple
@@ -36,6 +37,14 @@ logger = logging.getLogger(__name__)
 
 # Configuration
 config = get_config()
+
+
+GENERATE_TOKEN_URL = "https://auth.dhan.co/app/generateAccessToken"
+
+# Renewals are single-flight: Dhan allows one generation per 2 minutes and each
+# new token invalidates the previous one, so concurrent callers share one call.
+_renew_lock = threading.Lock()
+_last_renew_result: Dict[str, Any] = {}
 
 
 def _token_expiry(access_token: str, expiry_time: Optional[str]) -> Optional[datetime]:
@@ -122,13 +131,15 @@ class TokenManager:
         Args:
             access_token: DhanHQ JWT access token
             client_name: Optional client name
-            expires_hours: Token validity in hours (default 24)
+            expires_hours: Validity in hours, used only if the token has no readable `exp` claim
 
         Returns:
             bool: Success status
         """
         try:
-            expires_at = datetime.now(timezone.utc) + timedelta(hours=expires_hours)
+            expires_at = _token_expiry(access_token, None) or (
+                datetime.now(timezone.utc) + timedelta(hours=expires_hours)
+            )
 
             save_token(
                 access_token=access_token,
@@ -162,8 +173,8 @@ class TokenManager:
                 'Content-Type': 'application/json'
             }
 
-            # Use a lightweight endpoint for validation
-            url = f"{self.base_url}/holdings"
+            # Dhan documents the profile API as the token validity check
+            url = f"{self.base_url}/profile"
             start_time = time.time()
 
             response = requests.get(url, headers=headers, timeout=10)
@@ -171,7 +182,7 @@ class TokenManager:
 
             # Log the validation attempt
             log_api_request(
-                endpoint="/holdings",
+                endpoint="/profile",
                 method="GET",
                 response_status=response.status_code,
                 response_time_ms=response_time_ms,
@@ -216,6 +227,18 @@ class TokenManager:
                 terminal (bool): if True, retry would not help
                 retry_after (int, seconds, when rate limited)
         """
+        global _last_renew_result
+        if not _renew_lock.acquire(blocking=False):
+            # Another thread is renewing right now: wait for it and share its result
+            with _renew_lock:
+                return dict(_last_renew_result)
+        try:
+            _last_renew_result = self._renew_token()
+            return dict(_last_renew_result)
+        finally:
+            _renew_lock.release()
+
+    def _renew_token(self) -> Dict[str, Any]:
         if not config.DHANHQ_TOTP_SECRET or not config.DHANHQ_PIN:
             return {
                 "success": False,
@@ -232,7 +255,7 @@ class TokenManager:
             }
         totp_code = totp_result["code"]
 
-        url = "https://auth.dhan.co/app/generateAccessToken"
+        url = GENERATE_TOKEN_URL
         params = {
             "dhanClientId": self.client_id,
             "pin": str(config.DHANHQ_PIN),
@@ -355,7 +378,8 @@ class TokenManager:
 
         Args:
             max_attempts: Total attempts including the first
-            backoff_seconds: List of sleep durations between attempts (len = max_attempts - 1)
+            backoff_seconds: Sleep durations between attempts; the last one is reused
+                if there are more attempts than entries
 
         Returns:
             Dict with keys:
@@ -363,8 +387,8 @@ class TokenManager:
                 attempts (int): number of attempts made
                 (plus all keys from renew_token() result)
         """
-        if backoff_seconds is None:
-            backoff_seconds = [120, 180]
+        if not backoff_seconds:
+            backoff_seconds = [150, 180]
 
         attempt = 0
         last_result = None
@@ -386,7 +410,7 @@ class TokenManager:
             if attempt >= max_attempts:
                 break
 
-            sleep_for = result.get("retry_after") or backoff_seconds[attempt - 1]
+            sleep_for = result.get("retry_after") or backoff_seconds[min(attempt, len(backoff_seconds)) - 1]
             logger.info(f"Sleeping {sleep_for}s before next attempt")
             time.sleep(sleep_for)
 
@@ -399,8 +423,8 @@ class TokenManager:
 
         Returns True if:
           - there is no valid token at all (cold start or expired while down), OR
-          - last_renewed_at is NOT today (in TIMEZONE) AND the scheduled time
-            for today has already passed
+          - there was no SUCCESSFUL renewal today (in TIMEZONE) AND the
+            scheduled time for today has already passed
         """
         tz = ZoneInfo(config.TIMEZONE)
 
@@ -422,9 +446,10 @@ class TokenManager:
             logger.debug("Startup catchup: scheduled time not yet reached today, skipping")
             return False
 
+        # last_renewed_at is also stamped by failed attempts; only a success counts
         last_renewed_str = status.get("last_renewed_at")
-        if not last_renewed_str:
-            logger.info("Startup catchup: no prior renewal recorded, will run")
+        if not last_renewed_str or status.get("last_renewal_result") != 'success':
+            logger.info("Startup catchup: no successful renewal recorded, will run")
             return True
 
         try:
@@ -594,6 +619,10 @@ class TokenManager:
             client_id = data.get("dhanClientId")
             client_name = data.get("dhanClientName")
             expiry_time = data.get("expiryTime")
+
+            if access_token and client_id and str(client_id) != str(self.client_id):
+                logger.error("OAuth completion returned a token for a different Dhan client ID; discarding it")
+                return {"success": False, "error": "Token belongs to a different Dhan client ID"}
 
             if access_token and client_id:
                 expires_at = _token_expiry(access_token, expiry_time)
