@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-15
+
 ### Added
 
 - `dhan-gateway-mcp`: a Model Context Protocol server (new companion package `dhan-gateway-mcp`, or the `[mcp]` extra with `python -m dhan_gateway.mcp_server`) that exposes the gateway's read endpoints as eight read-only tools for Claude and other MCP clients. It is a separate process that calls a running gateway over HTTP with the API key; stdio transport by default, optional `streamable-http` bound to `127.0.0.1`. See [docs/mcp.md](docs/mcp.md).
@@ -58,5 +60,6 @@ First public release.
 - No endpoint, CLI command or log line exposes the access token, PIN, TOTP secret or TOTP codes, at any log level; the access log omits query strings.
 - `/health` is read-only and reports nothing about the token.
 
-[Unreleased]: https://github.com/n1ftyn1k/dhan-gateway/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/n1ftyn1k/dhan-gateway/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/n1ftyn1k/dhan-gateway/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/n1ftyn1k/dhan-gateway/releases/tag/v0.1.0

@@ -17,7 +17,7 @@ docker compose logs -f gateway
 The provided `docker-compose.yml` publishes `127.0.0.1:5003`, stores SQLite in the named volume `gateway-data`, runs as a non-root user and has a container healthcheck (`/liveness`).
 
 - **Ports:** inside the container the server always listens on `0.0.0.0:5003`; compose pins this, so `SERVICE_HOST` / `SERVICE_PORT` in `.env` have no effect under compose. To publish a different host port set `GATEWAY_HOST_PORT=8080` in `.env`.
-- **Until v0.1.0 is published** the image is not on GHCR yet: use `docker compose up -d --build`.
+- **Building from source:** `docker compose up -d --build` builds the image locally instead of pulling it from GHCR.
 
 - **Redis cache:** set `REDIS_URL=redis://redis:6379/0` in `.env`, then `docker compose --profile redis up -d`. Without it the cache is in-process, which is fine for a single instance; it simply starts empty after a restart.
 - **PostgreSQL:** set `DATABASE_URL=postgresql://user:password@host:5432/db`. Tables are created automatically on startup. The image already contains the driver.
