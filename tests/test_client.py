@@ -99,6 +99,7 @@ def test_method_request(call, path, params):
     assert url == BASE + path
     assert kwargs["params"] == params
     assert kwargs["headers"]["X-API-Key"] == KEY
+    assert kwargs["headers"]["Accept"] == "application/json"
     assert kwargs["allow_redirects"] is False
     assert kwargs["timeout"] == 30.0
 
@@ -112,6 +113,21 @@ def test_path_segments_are_quoted(symbol, quoted):
     assert session.calls[0][0] == f"{BASE}/api/v1/option-chain/{quoted}"
 
 
+@pytest.mark.parametrize("call", [
+    lambda c: c.option_chain(".."),
+    lambda c: c.option_chain("."),
+    lambda c: c.option_chain(""),
+    lambda c: c.option_chain("NIFTY", ".."),
+    lambda c: c.strike_by_delta("..", "..", "auth", "status"),
+    lambda c: c.ohlc_historical("NIFTY", "2026-12-01", ""),
+])
+def test_path_values_that_would_change_the_route_are_rejected(call):
+    client, session = make()
+    with pytest.raises(ValueError, match="Invalid path value"):
+        call(client)
+    assert session.calls == []
+
+
 def test_health_returns_body_without_envelope():
     body = {"status": "healthy", "service": "dhan-gateway"}
     client, session = make(FakeResponse(200, body))
@@ -122,6 +138,12 @@ def test_health_returns_body_without_envelope():
 def test_health_returns_unhealthy_report():
     body = {"status": "unhealthy", "components": {}}
     assert make(FakeResponse(503, body))[0].health() == body
+
+
+def test_health_error_with_a_status_body_still_raises():
+    with pytest.raises(GatewayUnavailableError) as e:
+        make(FakeResponse(500, {"status": "error", "error": "Internal server error"}))[0].health()
+    assert e.value.status_code == 500
 
 
 def test_env_defaults(monkeypatch):
@@ -177,7 +199,8 @@ def test_no_token_error_is_a_gateway_unavailable_error():
 
 
 @pytest.mark.parametrize("headers, retry_after", [
-    ({"Retry-After": "10800"}, 10800), ({}, None), ({"Retry-After": "Wed, 16 Dec 2026 00:00:00 GMT"}, None),
+    ({"Retry-After": "10800"}, 10800), ({"Retry-After": "0"}, 0), ({}, None), ({"Retry-After": "-5"}, None),
+    ({"Retry-After": "Wed, 16 Dec 2026 00:00:00 GMT"}, None),
 ])
 def test_rate_limited_carries_retry_after(headers, retry_after):
     with pytest.raises(RateLimitedError) as e:
@@ -190,6 +213,7 @@ def test_rate_limited_carries_retry_after(headers, retry_after):
     FakeResponse(200, ["not", "an", "object"]),
     FakeResponse(200, {"success": True}),
     FakeResponse(200, {"success": False, "error": "odd"}),
+    FakeResponse(200, {"success": False, "data": {"ok": 1}}),
     FakeResponse(302, text=""),
 ])
 def test_unexpected_bodies_are_unavailable(response):
@@ -214,6 +238,7 @@ def test_connection_errors_are_unavailable(error):
     assert type(error).__name__ in str(e.value)
     assert KEY not in str(e.value)
     assert e.value.__cause__ is None
+    assert e.value.__suppress_context__ is True
 
 
 @pytest.mark.parametrize("status", [400, 401, 404, 429, 500, 503])
@@ -226,6 +251,16 @@ def test_api_key_never_in_exception_text(status):
 
 def test_repr_hides_key():
     assert KEY not in repr(make()[0])
+
+
+def test_url_credentials_stay_out_of_repr_and_errors():
+    session = FakeSession(error=requests.ConnectionError("refused"))
+    client = GatewayClient("http://user:hunter2@gateway.test:5003/base/", KEY, session=session)
+    assert repr(client) == "GatewayClient(base_url='http://gateway.test:5003/base')"
+    with pytest.raises(GatewayUnavailableError) as e:
+        client.token_status()
+    assert "hunter2" not in str(e.value) and "gateway.test:5003" in str(e.value)
+    assert session.calls[0][0] == "http://user:hunter2@gateway.test:5003/base/api/v1/auth/status"
 
 
 def test_context_manager_closes_only_its_own_session(monkeypatch):

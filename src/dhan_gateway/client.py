@@ -13,7 +13,7 @@ GET and returns the `data` object of the gateway's response.
 import os
 from datetime import date, datetime
 from typing import Any, TypedDict
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import requests
 
@@ -68,11 +68,17 @@ class AuthenticationError(GatewayError):
 
 
 class BadRequestError(GatewayError):
-    """400: the gateway rejected a parameter (bad date, delta, interval, ...)."""
+    """400: the gateway rejected a parameter (bad date, delta, interval, ...).
+
+    Gateway 0.1.0 and older also answer 400 for an unknown symbol; newer ones answer 404.
+    """
 
 
 class NotFoundError(GatewayError):
-    """404: unknown symbol, no matching strike or expiry, or a route this gateway version lacks."""
+    """404: no matching strike or expiry, a route this gateway version lacks, or an unknown symbol.
+
+    An unknown symbol is a 400 (gateway <= 0.1.0) or a 404 (newer).
+    """
 
 
 class RateLimitedError(GatewayError):
@@ -123,6 +129,9 @@ class StrikeRow(TypedDict):
 class OptionChain(TypedDict, total=False):
     underlying_price: float
     option_chain: list[StrikeRow]
+    symbol: str
+    expiry: str
+    timestamp: str
 
 
 class StrikeByDelta(TypedDict):
@@ -198,7 +207,11 @@ class SymbolSearch(TypedDict):
 
 def _segment(value: Any) -> str:
     """One URL path segment; dates become YYYY-MM-DD and reserved characters are escaped (M&M, INDIA VIX)."""
-    return quote(_text(value), safe="")
+    text = _text(value)
+    # "." and ".." survive quoting and would be resolved by the server into a different route
+    if text in ("", ".", ".."):
+        raise ValueError(f"Invalid path value: {text!r}")
+    return quote(text, safe="")
 
 
 def _text(value: Any) -> str:
@@ -209,9 +222,10 @@ def _text(value: Any) -> str:
 
 def _retry_after(response: requests.Response) -> int | None:
     try:
-        return int(response.headers.get("Retry-After", ""))
+        seconds = int(response.headers.get("Retry-After", ""))
     except ValueError:
         return None
+    return seconds if seconds >= 0 else None
 
 
 class GatewayClient:
@@ -221,14 +235,15 @@ class GatewayClient:
         base_url: Gateway base URL. Default: $DHAN_GATEWAY_URL, else http://127.0.0.1:5003.
         api_key: The gateway's GATEWAY_API_KEY. Default: $DHAN_GATEWAY_API_KEY.
         timeout: Seconds to wait for each response. An uncached request can queue behind
-            the gateway's upstream rate limiter, so keep it well above RATE_LIMIT_SECONDS.
+            the gateway's upstream rate limiter, so keep it well above its RATE_LIMIT_* settings.
         session: A requests.Session to use. The client closes only a session it created.
 
     Raises:
         ConfigurationError: no API key was given or found in the environment.
 
     Dates are `datetime.date` or 'YYYY-MM-DD' strings; both ends of a range are inclusive.
-    Every method raises a GatewayError subclass on failure.
+    Every method raises a GatewayError subclass on failure, and ValueError for a symbol,
+    date or other path value that is empty, "." or "..".
     """
 
     def __init__(self, base_url: str | None = None, api_key: str | None = None, timeout: float = 30.0,
@@ -238,6 +253,9 @@ class GatewayClient:
         if not self._api_key:
             raise ConfigurationError(f"No gateway API key: pass api_key or set {API_KEY_ENV} (the gateway's "
                                      "GATEWAY_API_KEY)")
+        # For repr and error messages: without any user:password@ part
+        parts = urlsplit(self.base_url)
+        self._display_url = parts._replace(netloc=parts.netloc.rpartition("@")[2]).geturl()
         self.timeout = timeout
         self._owns_session = session is None
         self._session = session or requests.Session()
@@ -249,7 +267,7 @@ class GatewayClient:
         self.close()
 
     def __repr__(self) -> str:
-        return f"GatewayClient(base_url={self.base_url!r})"
+        return f"GatewayClient(base_url={self._display_url!r})"
 
     def close(self) -> None:
         if self._owns_session:
@@ -337,7 +355,7 @@ class GatewayClient:
         except requests.RequestException as e:
             # Only the exception type: its text can carry the URL, and nothing here should echo request detail
             raise GatewayUnavailableError(
-                self._safe(f"Cannot reach dhan-gateway at {self.base_url} ({type(e).__name__})")
+                self._safe(f"Cannot reach dhan-gateway at {self._display_url} ({type(e).__name__})")
             ) from None
 
         status = response.status_code
