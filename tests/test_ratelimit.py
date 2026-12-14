@@ -1,9 +1,11 @@
-"""Per-endpoint upstream rate limits, on a fake clock (no real sleeping, no network)."""
+"""Per-endpoint upstream rate limits, on a fake clock (no rate-limit sleeps, no network)."""
 import subprocess
 import sys
 import threading
-from datetime import date
+import time
+from datetime import datetime, timedelta
 from unittest.mock import MagicMock
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -19,24 +21,31 @@ class FakeClock:
     def __init__(self):
         self.now = 1000.0
         self.sleeps = []
-        self.day = date(2026, 12, 14)
+        self.wall = datetime(2026, 12, 14, 21, 0, tzinfo=ZoneInfo("Asia/Kolkata"))
+        self._thread = threading.local()
 
     def __call__(self):
+        self._thread.last_read = self.now
         return self.now
+
+    @property
+    def last_read(self):
+        """The time this thread last read: after acquire(), the grant time it used."""
+        return self._thread.last_read
 
     def sleep(self, seconds):
         self.sleeps.append(seconds)
         self.now += seconds
 
-    def today(self):
-        return self.day
+    def wall_now(self):
+        return self.wall
 
     @property
     def slept(self):
         return sum(self.sleeps)
 
     def kwargs(self):
-        return {"clock": self, "sleep": self.sleep, "today": self.today}
+        return {"clock": self, "sleep": self.sleep, "now": self.wall_now}
 
 
 class Limits:
@@ -115,6 +124,18 @@ class TestOptionChainBucket:
             chain.acquire("3")
         assert clock.slept == 0
 
+    def test_repeating_a_scrip_keeps_it_in_the_window(self, clock):
+        chain = self._scrip_limiter(clock)
+        chain.acquire("0")
+        clock.now += 1
+        for scrip in range(1, 10):
+            chain.acquire(str(scrip))
+        clock.now += 6
+        chain.acquire("0")  # start + 7s: scrip 0 is seen again
+        clock.now += 1
+        # start + 8s: scrip 0 still counts, so the window is full until scrips 1-9 leave at start + 9s
+        assert chain.acquire("10") == pytest.approx(1)
+
     def test_scrips_leave_the_window(self, clock):
         chain = self._scrip_limiter(clock)
         for scrip in range(10):
@@ -143,8 +164,9 @@ class TestDataBucket:
         data = RateLimiter("data", daily_limit=3, tz_name="Asia/Kolkata", **clock.kwargs())
         for _ in range(3):
             data.acquire()
-        with pytest.raises(DailyLimitExceeded, match="3 requests per day.*00:00 Asia/Kolkata"):
+        with pytest.raises(DailyLimitExceeded, match="3 requests per day.*00:00 Asia/Kolkata") as raised:
             data.acquire()
+        assert raised.value.retry_after == 3 * 3600  # the fake wall clock reads 21:00
         assert data.stats()["rejections"] == 1
         assert clock.slept == 0
 
@@ -152,12 +174,12 @@ class TestDataBucket:
         data = RateLimiter("data", daily_limit=3, **clock.kwargs())
         for _ in range(3):
             data.acquire()
-        clock.day = date(2026, 12, 15)
+        clock.wall += timedelta(hours=3, seconds=1)
         assert data.acquire() == 0
         assert data.stats()["daily_count"] == 1
 
     def test_default_day_boundary_is_midnight_in_the_configured_timezone(self, monkeypatch):
-        from datetime import datetime, timezone
+        from datetime import timezone
 
         from dhan_gateway import ratelimit
 
@@ -179,25 +201,58 @@ class TestDataBucket:
 
 
 class TestThreadSafety:
-    def test_concurrent_callers_never_exceed_the_bucket_rate(self, clock):
+    def test_concurrent_callers_never_exceed_the_bucket_rate(self, clock, monkeypatch):
         limiter = RateLimiter("data", max_calls=5, period=1, **clock.kwargs())
+        check = limiter._delay
+
+        def check_then_yield(now, key):
+            # Let other threads run between a caller's check and its grant: without
+            # the bucket lock they would all pass the check before anyone is counted
+            delay = check(now, key)
+            time.sleep(0.001)
+            return delay
+
+        monkeypatch.setattr(limiter, "_delay", check_then_yield)
         grants = []
 
         def worker():
-            for _ in range(10):
+            for _ in range(5):
                 limiter.acquire()
-                grants.append(clock.now)
+                grants.append(clock.last_read)
 
         threads = [threading.Thread(target=worker) for _ in range(8)]
         for thread in threads:
             thread.start()
         for thread in threads:
-            thread.join(timeout=10)
+            thread.join(timeout=30)
 
         grants.sort()
-        assert len(grants) == 80
+        assert len(grants) == 40
         assert all(later - earlier >= 1 for earlier, later in zip(grants, grants[5:], strict=False))
-        assert limiter.stats()["requests"] == 80
+        assert limiter.stats()["requests"] == 40
+
+    def test_stats_do_not_wait_for_a_sleeping_caller(self, clock):
+        sleeping, release = threading.Event(), threading.Event()
+
+        def blocking_sleep(seconds):
+            sleeping.set()
+            release.wait(timeout=10)
+            clock.sleep(seconds)
+
+        limiter = RateLimiter("option_chain", 1, 3, clock=clock, sleep=blocking_sleep)
+        limiter.acquire()
+        waiter = threading.Thread(target=limiter.acquire)
+        waiter.start()
+        try:
+            assert sleeping.wait(timeout=10)
+            reader = threading.Thread(target=limiter.stats)
+            reader.start()
+            reader.join(timeout=2)
+            assert not reader.is_alive(), "stats() blocked behind a caller waiting on the limiter"
+        finally:
+            release.set()
+            waiter.join(timeout=10)
+        assert limiter.stats()["requests"] == 2
 
 
 class TestStats:
@@ -277,6 +332,7 @@ class TestRoutes:
         body = resp.get_json()
         assert body["success"] is False
         assert "daily limit" in body["error"] and "Asia/Kolkata" in body["error"]
+        assert resp.headers["Retry-After"] == str(3 * 3600)
         post.assert_not_called()
 
     def test_metrics_expose_limiter_stats(self, client, auth_headers):
@@ -302,7 +358,7 @@ class TestConfig:
 
     def test_defaults_are_dhans_documented_limits(self, tmp_path):
         proc = self._config(tmp_path)
-        assert proc.stdout.split() == ["3.0", "10", "8.0", "5", "100000", "1", "20"]
+        assert proc.stdout.split() == ["3.1", "10", "8.0", "5", "100000", "1", "20"]
         assert "deprecated" not in proc.stderr
 
     def test_env_overrides(self, tmp_path):
@@ -315,6 +371,28 @@ class TestConfig:
         assert proc.stdout.split()[0] == "4.2"
         assert "RATE_LIMIT_SECONDS is deprecated" in proc.stderr
 
-    def test_new_name_wins_over_the_legacy_alias(self, tmp_path):
+    def test_new_name_wins_over_the_legacy_alias_without_a_warning(self, tmp_path):
         proc = self._config(tmp_path, RATE_LIMIT_SECONDS="4.2", RATE_LIMIT_OPTION_CHAIN_SECONDS="3.3")
         assert proc.stdout.split()[0] == "3.3"
+        assert "deprecated" not in proc.stderr
+
+    @pytest.mark.parametrize("name,value", [
+        ("RATE_LIMIT_DATA_PER_SECOND", "2.5"),
+        ("RATE_LIMIT_DATA_PER_DAY", "lots"),
+        ("RATE_LIMIT_OPTION_CHAIN_SECONDS", "-1"),
+        ("RATE_LIMIT_SECONDS", "fast"),
+    ])
+    def test_unparseable_limit_keeps_the_default_and_refuses_to_start(self, tmp_path, name, value):
+        import os
+        env = {k: v for k, v in os.environ.items() if not k.startswith("RATE_LIMIT_")}
+        env[name] = value
+        code = (
+            "from dhan_gateway.config import Config as C\n"
+            "print(C.RATE_LIMIT_DATA_PER_SECOND, C.RATE_LIMIT_DATA_PER_DAY, C.RATE_LIMIT_OPTION_CHAIN_SECONDS)\n"
+            "try:\n    C.validate_server_config()\nexcept Exception as e:\n    print(e)\n"
+        )
+        proc = subprocess.run([sys.executable, "-c", code], env=env, cwd=tmp_path,
+                              capture_output=True, text=True, timeout=60)
+        assert proc.returncode == 0, proc.stderr
+        assert proc.stdout.splitlines()[0] == "5 100000 3.1"
+        assert f"{name} must be" in proc.stdout and repr(value) in proc.stdout
