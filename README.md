@@ -4,6 +4,7 @@
 [![License: MIT](https://img.shields.io/github/license/n1ftyn1k/dhan-gateway)](LICENSE)
 [![PyPI](https://img.shields.io/pypi/v/dhan-gateway)](https://pypi.org/project/dhan-gateway/)
 [![Python versions](https://img.shields.io/pypi/pyversions/dhan-gateway)](https://pypi.org/project/dhan-gateway/)
+[![dhan-gateway MCP server](https://glama.ai/mcp/servers/n1ftyn1k/dhan-gateway/badges/score.svg)](https://glama.ai/mcp/servers/n1ftyn1k/dhan-gateway)
 
 **A self-hosted REST gateway for the DhanHQ v2 API, built for Indian options traders: NSE/BSE index and stock option chains with Greeks (NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, SENSEX, BANKEX, RELIANCE and every other F&O stock), strike-by-delta, expiry dates and OHLC candles. One small service owns your Dhan access token, renews it every day via TOTP, and caches and rate-limits market data for all your bots, scripts and dashboards.**
 
@@ -176,6 +177,8 @@ claude mcp add dhan-gateway -e DHAN_GATEWAY_API_KEY=<your GATEWAY_API_KEY> -- uv
 `uvx dhan-gateway-mcp` runs the companion package [`dhan-gateway-mcp`](packages/dhan-gateway-mcp) (`pip install dhan-gateway-mcp` also works). In an environment that already has `dhan-gateway`, `pip install "dhan-gateway[mcp]"` and `python -m dhan_gateway.mcp_server` do the same.
 
 Setup for Claude Desktop, the tool reference and security notes: [docs/mcp.md](docs/mcp.md).
+
+The server is listed in the [official MCP Registry](https://registry.modelcontextprotocol.io) as `io.github.n1ftyn1k/dhan-gateway` and on [Glama](https://glama.ai/mcp/servers/n1ftyn1k/dhan-gateway), where you can browse its tools and quality score and try it in the [MCP Inspector](https://glama.ai/mcp/inspector).
 
 ## Python client
 
