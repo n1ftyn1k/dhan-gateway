@@ -37,7 +37,11 @@ class DhanHQTokenError(DhanHQError):
 
 class DhanHQRateLimitError(DhanHQError):
     """A daily upstream request cap is used up; the message is safe to show to clients."""
-    pass
+
+    def __init__(self, message: str, retry_after: int):
+        super().__init__(message)
+        # Seconds until the cap resets
+        self.retry_after = retry_after
 
 
 def pick_strike_by_delta(option_chain: List[Dict[str, Any]], target_delta: float,
@@ -97,7 +101,7 @@ class DhanHQClient:
         try:
             waited = self._limiters[bucket_for(endpoint)].acquire(None if scrip is None else str(scrip))
         except DailyLimitExceeded as e:
-            raise DhanHQRateLimitError(str(e)) from None
+            raise DhanHQRateLimitError(str(e), e.retry_after) from None
         if waited:
             logger.debug(f"Rate limiting {endpoint}: waited {waited:.2f} seconds")
 

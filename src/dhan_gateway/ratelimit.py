@@ -16,7 +16,8 @@ and in memory: the daily count starts from zero after a restart.
 import threading
 import time
 from collections import deque
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
+from datetime import time as dt_time
 from typing import Any, Callable, Deque, Dict, Optional
 from zoneinfo import ZoneInfo
 
@@ -30,6 +31,11 @@ OTHER = 'other'
 
 class DailyLimitExceeded(Exception):
     """The bucket's daily request cap is used up; waiting would not help."""
+
+    def __init__(self, message: str, retry_after: int) -> None:
+        super().__init__(message)
+        # Seconds until the daily count resets
+        self.retry_after = retry_after
 
 
 def bucket_for(endpoint: str) -> str:
@@ -52,7 +58,8 @@ class RateLimiter:
 
     Each limit is off when its size is 0. Callers are serialised: a caller that
     has to wait sleeps while holding the bucket lock, so the bucket can never be
-    over-granted and waiters queue up behind it.
+    over-granted and waiters queue up behind it. Counters sit behind a separate
+    lock so stats() never waits for a sleeping caller.
 
     Args:
         name: Bucket name, used in error messages.
@@ -64,13 +71,13 @@ class RateLimiter:
         tz_name: IANA timezone whose midnight resets the daily count.
         clock: Monotonic clock, in seconds.
         sleep: Blocks for the given number of seconds.
-        today: Returns the current date for the daily count.
+        now: Returns the current wall-clock time in `tz_name`, for the daily count.
     """
 
     def __init__(self, name: str, max_calls: int = 0, period: float = 0, *, unique_keys: int = 0,
                  unique_window: float = 0, daily_limit: int = 0, tz_name: str = 'Asia/Kolkata',
                  clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep,
-                 today: Optional[Callable[[], date]] = None) -> None:
+                 now: Optional[Callable[[], datetime]] = None) -> None:
         self.name = name
         self.period = period
         self.unique_keys = unique_keys
@@ -79,8 +86,9 @@ class RateLimiter:
         self.tz_name = tz_name
         self._clock = clock
         self._sleep = sleep
-        self._today = today or (lambda: datetime.now(ZoneInfo(tz_name)).date())
+        self._now = now or (lambda: datetime.now(ZoneInfo(tz_name)))
         self._lock = threading.Lock()
+        self._stats_lock = threading.Lock()
         self._grants: Optional[Deque[float]] = deque(maxlen=max_calls) if max_calls > 0 and period > 0 else None
         self._key_seen: Dict[str, float] = {}
         self._day: Optional[date] = None
@@ -105,15 +113,7 @@ class RateLimiter:
         started = self._clock()
         with self._lock:
             if self.daily_limit > 0:
-                today = self._today()
-                if today != self._day:
-                    self._day, self._day_count = today, 0
-                if self._day_count >= self.daily_limit:
-                    self._rejections += 1
-                    raise DailyLimitExceeded(
-                        f"DhanHQ {self.name} API daily limit reached ({self.daily_limit} requests per day). "
-                        f"It resets at 00:00 {self.tz_name}."
-                    )
+                self._check_daily_limit()
 
             while True:
                 now = self._clock()
@@ -126,14 +126,31 @@ class RateLimiter:
                 self._grants.append(now)
             if key is not None and self.unique_keys > 0:
                 self._key_seen[key] = now
-            self._day_count += 1
-            self._requests += 1
             waited = now - started
-            # Below a millisecond it is lock overhead, not a rate-limit wait
-            if waited >= 0.001:
-                self._waits += 1
-                self._wait_seconds += waited
+            with self._stats_lock:
+                self._day_count += 1
+                self._requests += 1
+                # Below a millisecond it is lock overhead, not a rate-limit wait
+                if waited >= 0.001:
+                    self._waits += 1
+                    self._wait_seconds += waited
             return waited
+
+    def _check_daily_limit(self) -> None:
+        """Roll the daily count over at local midnight; raise if today's is used up."""
+        wall = self._now()
+        with self._stats_lock:
+            if wall.date() != self._day:
+                self._day, self._day_count = wall.date(), 0
+            if self._day_count < self.daily_limit:
+                return
+            self._rejections += 1
+        midnight = datetime.combine(wall.date() + timedelta(days=1), dt_time.min, tzinfo=wall.tzinfo)
+        raise DailyLimitExceeded(
+            f"DhanHQ {self.name} API daily limit reached ({self.daily_limit} requests per day). "
+            f"It resets at 00:00 {self.tz_name}.",
+            retry_after=max(1, int((midnight - wall).total_seconds())),
+        )
 
     def _delay(self, now: float, key: Optional[str]) -> float:
         """Seconds until a request for `key` is allowed; <= 0 means now."""
@@ -149,7 +166,7 @@ class RateLimiter:
 
     def stats(self) -> Dict[str, Any]:
         """Counters since process start, for /metrics."""
-        with self._lock:
+        with self._stats_lock:
             stats: Dict[str, Any] = {
                 'requests': self._requests,
                 'waits': self._waits,
@@ -158,7 +175,7 @@ class RateLimiter:
             }
             if self.daily_limit > 0:
                 stats['daily_limit'] = self.daily_limit
-                stats['daily_count'] = self._day_count if self._day == self._today() else 0
+                stats['daily_count'] = self._day_count if self._day == self._now().date() else 0
             return stats
 
 
@@ -167,7 +184,7 @@ def build_limiters(config: Any, **clock: Any) -> Dict[str, RateLimiter]:
 
     Args:
         config: The Config class (or anything with the same attributes).
-        **clock: `clock`, `sleep` and `today` overrides, for tests.
+        **clock: `clock`, `sleep` and `now` overrides, for tests.
     """
     return {
         OPTION_CHAIN: RateLimiter(
