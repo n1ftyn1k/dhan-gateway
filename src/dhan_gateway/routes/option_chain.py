@@ -61,7 +61,7 @@ def _nearest_expiry(symbol: str) -> str:
 @api_endpoint
 def get_option_chain_current_expiry(symbol: str):
     """Get option chain data for the nearest expiry."""
-    symbol = require_symbol(symbol)
+    symbol = require_symbol(symbol, options=True)
     option_data, g.cache_hit = _option_chain(symbol, _nearest_expiry(symbol))
     return option_data
 
@@ -70,7 +70,7 @@ def get_option_chain_current_expiry(symbol: str):
 @api_endpoint
 def get_option_chain_specific_expiry(symbol: str, expiry: str):
     """Get option chain data for a specific expiry (YYYY-MM-DD)."""
-    symbol = require_symbol(symbol)
+    symbol = require_symbol(symbol, options=True)
     option_data, g.cache_hit = _option_chain(symbol, expiry)
     return option_data
 
@@ -87,7 +87,7 @@ def get_strike_by_delta(symbol: str, expiry: str, target_delta: str, option_type
         target_delta: Decimal delta, 0 < |delta| <= 1 (0.5 is "50 delta"); the sign is ignored
         option_type: CE or PE
     """
-    symbol = require_symbol(symbol)
+    symbol = require_symbol(symbol, options=True)
 
     option_type = option_type.upper()
     if option_type not in ('CE', 'PE'):
@@ -131,7 +131,7 @@ def get_strike_by_delta(symbol: str, expiry: str, target_delta: str, option_type
 @api_endpoint
 def get_expiry_dates(symbol: str):
     """Get available expiry dates for a symbol."""
-    symbol = require_symbol(symbol)
+    symbol = require_symbol(symbol, options=True)
     expiry_dates, g.cache_hit = _expiry_dates(symbol)
     return {'symbol': symbol, 'expiry_dates': expiry_dates}
 
@@ -146,7 +146,7 @@ def get_underlying_price(symbol: str):
     the nearest expiry instead of spending another upstream call: it can be up
     to CACHE_OPTION_CHAIN_TTL seconds old.
     """
-    symbol = require_symbol(symbol)
+    symbol = require_symbol(symbol, options=True)
 
     cached_price = get_cached_underlying_price(symbol)
     if cached_price is not None:

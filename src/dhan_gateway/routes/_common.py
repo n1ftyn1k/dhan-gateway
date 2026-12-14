@@ -24,13 +24,19 @@ class ApiError(Exception):
         self.status_code = status_code
 
 
-def require_symbol(symbol: str) -> str:
-    """Return Dhan's canonical symbol for an index or F&O stock, or raise a 404."""
+def require_symbol(symbol: str, options: bool = False) -> str:
+    """Return Dhan's canonical symbol for an index or F&O stock, or raise a 404.
+
+    Args:
+        options: the route needs an option chain; underlyings without listed options are a 400.
+    """
     instrument = instrument_master.lookup(symbol)
     if instrument is None:
         suggestions = instrument_master.suggest(symbol)
         hint = f" Did you mean: {', '.join(suggestions)}?" if suggestions else ""
         raise ApiError(f"Unknown symbol: {symbol}.{hint} Search with GET /api/v1/symbols?q=", 404)
+    if options and not instrument.has_options:
+        raise ApiError(f"{instrument.symbol} has no listed options; candles are available under /api/v1/ohlc/")
     return instrument.symbol
 
 

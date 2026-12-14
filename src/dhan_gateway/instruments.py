@@ -9,15 +9,18 @@ file in the data directory. With no download and no cache the four indices the
 gateway has always supported keep working.
 """
 
+import codecs
 import csv
 import difflib
 import json
 import logging
+import os
 import re
 import threading
 import time
 from dataclasses import dataclass
 from datetime import date, datetime
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Callable, Dict, Iterable, Iterator, List, Optional, Tuple
 from zoneinfo import ZoneInfo
@@ -37,9 +40,17 @@ REQUIRED_COLUMNS = ('EXCH_ID', 'SECURITY_ID', 'INSTRUMENT', 'UNDERLYING_SECURITY
 CACHE_VERSION = 1
 CONNECT_TIMEOUT = 10
 READ_TIMEOUT = 30
-DOWNLOAD_DEADLINE_SECONDS = 180
+DOWNLOAD_DEADLINE_SECONDS = 60
 # After a failed download, wait this long before trying again
 RETRY_SECONDS = 900
+# A file last modified before today may be yesterday's (Dhan publishes in the
+# morning, and not on holidays): look once more this much later, then accept it
+STALE_RETRY_SECONDS = 3 * 3600
+# With nothing loaded yet, a lookup waits at most this long for another thread's load
+COLD_START_WAIT_SECONDS = 15
+# A real list has about 190 indices and 200 F&O stocks; less than this is a broken file
+MIN_INDICES = 20
+MIN_STOCKS = 1
 
 # Names people use that match neither Dhan's index symbol nor its display name.
 # Keys are normalised (see _key). SENSEX50 is what Dhan's own option rows call SNSX50.
@@ -101,21 +112,47 @@ def _key(text: str) -> str:
     return re.sub(r'[\s_-]+', '', text.upper())
 
 
-def download(url: str) -> Iterator[str]:
-    """Stream the CSV at `url` line by line.
+def _local_date(http_date: Optional[str]) -> Optional[date]:
+    """Date of an HTTP date header in the configured timezone, or None."""
+    try:
+        return parsedate_to_datetime(http_date).astimezone(ZoneInfo(config.TIMEZONE)).date()
+    except (TypeError, ValueError):
+        return None
+
+
+def _lines(response: requests.Response, deadline: float) -> Iterator[str]:
+    decoder = codecs.getincrementaldecoder('utf-8')(errors='replace')
+    pending = ''
+    try:
+        for chunk in response.iter_content(chunk_size=65536):
+            if time.monotonic() > deadline:
+                raise InstrumentError("download took too long")
+            *complete, pending = (pending + decoder.decode(chunk)).split('\n')
+            yield from complete
+        if pending:
+            yield pending
+    finally:
+        response.close()
+
+
+def download(url: str) -> Tuple[Iterator[str], Optional[date]]:
+    """Open the CSV at `url` as a stream.
+
+    Returns:
+        (lines, date the file was last modified, from the Last-Modified header, if sent)
 
     Raises:
         requests.RequestException: on connection errors, timeouts or a non-200 status.
-        InstrumentError: if the whole download takes longer than DOWNLOAD_DEADLINE_SECONDS.
+        InstrumentError: while iterating, once the download has taken DOWNLOAD_DEADLINE_SECONDS.
     """
     deadline = time.monotonic() + DOWNLOAD_DEADLINE_SECONDS
-    with requests.get(url, stream=True, timeout=(CONNECT_TIMEOUT, READ_TIMEOUT)) as response:
+    response = requests.get(url, stream=True, timeout=(CONNECT_TIMEOUT, READ_TIMEOUT))
+    try:
         response.raise_for_status()
-        response.encoding = 'utf-8'
-        for line in response.iter_lines(decode_unicode=True):
-            if time.monotonic() > deadline:
-                raise InstrumentError("download took too long")
-            yield line
+    except requests.RequestException:
+        response.close()
+        raise
+    return _lines(response, deadline), _local_date(response.headers.get('Last-Modified'))
 
 
 def parse(lines: Iterable[str]) -> List[Instrument]:
@@ -127,7 +164,8 @@ def parse(lines: Iterable[str]) -> List[Instrument]:
     Commodity and currency rows are ignored.
 
     Raises:
-        InstrumentError: if the header lacks a required column or no index row is found.
+        InstrumentError: if the header lacks a required column, or the result is too
+            small to be a real list (MIN_INDICES, MIN_STOCKS).
     """
     reader = csv.reader(lines)
     header = next(reader, None) or []
@@ -154,8 +192,8 @@ def parse(lines: Iterable[str]) -> List[Instrument]:
         elif kind == 'INDEX':
             indices.append((exchange, row[und_sym_i], row[id_i], row[name_i]))
 
-    if not indices:
-        raise InstrumentError("no index rows found")
+    if len(indices) < MIN_INDICES:
+        raise InstrumentError(f"only {len(indices)} index rows found")
 
     option_keys = {(exchange, ALIASES.get(_key(symbol), symbol)) for exchange, symbol in index_options}
     result = [Instrument(symbol, name, INDEX, exchange, security_id, (exchange, symbol) in option_keys)
@@ -169,6 +207,8 @@ def parse(lines: Iterable[str]) -> List[Instrument]:
             taken.add(_key(symbol))
             result.append(Instrument(symbol, equity_names[(exchange, security_id)], STOCK, exchange,
                                      security_id, True))
+    if len(result) - len(indices) < MIN_STOCKS:
+        raise InstrumentError("no F&O stocks found")
     return result
 
 
@@ -176,13 +216,14 @@ class InstrumentMaster:
     """In-memory symbol index, refreshed lazily once per local day.
 
     The first lookup of a day loads that day's cache file, or downloads the
-    list and writes it. If that fails, the previous index stays in use (or the
-    newest older cache file, or FALLBACK) and the download is retried after
-    RETRY_SECONDS.
+    list and writes it. Lookups never wait for a refresh once any list is
+    loaded: one thread refreshes while the others keep using the previous
+    list. If the refresh fails, the previous list stays in use (or the newest
+    cache file, or FALLBACK) and the download is retried after RETRY_SECONDS.
     """
 
     def __init__(self, url: str, cache_dir: Path, refresh: bool = True,
-                 fetch: Callable[[str], Iterable[str]] = download,
+                 fetch: Callable[[str], Tuple[Iterable[str], Optional[date]]] = download,
                  today: Optional[Callable[[], date]] = None):
         self.url = url
         self.cache_dir = Path(cache_dir)
@@ -192,6 +233,7 @@ class InstrumentMaster:
         self._lock = threading.Lock()
         self._retry_at = 0.0
         self._checked_on: Optional[date] = None
+        self._stale_retry_on: Optional[date] = None
         self.source = 'fallback'
         self.as_of: Optional[str] = None
         self._set(list(FALLBACK))
@@ -224,17 +266,24 @@ class InstrumentMaster:
 
     def _write_cache(self, day: date, instruments: List[Instrument]) -> None:
         path = self._cache_path(day)
+        tmp = path.with_suffix('.tmp')
         rows = [[i.symbol, i.name, i.type, i.exchange, i.security_id, i.has_options] for i in instruments]
         try:
             self.cache_dir.mkdir(parents=True, exist_ok=True)
-            tmp = path.with_suffix('.tmp')
-            tmp.write_text(json.dumps({'version': CACHE_VERSION, 'instruments': rows}), encoding='utf-8')
+            with tmp.open('w', encoding='utf-8') as f:
+                json.dump({'version': CACHE_VERSION, 'instruments': rows}, f)
+                f.flush()
+                os.fsync(f.fileno())
             tmp.replace(path)
             for old in self.cache_dir.glob('instruments-*.json'):
                 if old != path:
                     old.unlink(missing_ok=True)
         except OSError as e:
             logger.warning(f"Could not write the instrument cache ({type(e).__name__}); it stays in memory")
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
 
     def _newest_cache(self) -> Tuple[Optional[List[Instrument]], Optional[str]]:
         for path in sorted(self.cache_dir.glob('instruments-*.json'), reverse=True):
@@ -244,51 +293,70 @@ class InstrumentMaster:
         return None, None
 
     def ensure_current(self) -> None:
-        """Load today's instrument list if it is not loaded yet. Never raises."""
+        """Load today's instrument list if it is not loaded yet. Never raises.
+
+        With a list already loaded this never waits: if another thread is
+        refreshing, the caller keeps the current list. With nothing loaded it
+        waits up to COLD_START_WAIT_SECONDS for the loading thread, then
+        carries on with the built-in fallback.
+        """
         today = self._today()
         if self._checked_on == today:
             return
-        with self._lock:
-            if self._checked_on == today:
-                return
-            cached = self._read_cache(self._cache_path(today))
-            if cached:
-                self._use(cached, today.isoformat(), today)
-                return
-            if not self.refresh:
-                self._use_newest_cache()
-                self._checked_on = today
-                return
-            if time.monotonic() < self._retry_at:
-                return
-            try:
-                started = time.monotonic()
-                instruments = parse(self._fetch(self.url))
-                logger.info(f"Instrument list downloaded: {len(instruments)} underlyings "
-                            f"in {time.monotonic() - started:.1f}s")
-            except Exception as e:
-                self._retry_at = time.monotonic() + RETRY_SECONDS
-                self._use_newest_cache()
-                logger.warning(
-                    f"Instrument list download failed ({type(e).__name__}); using "
-                    f"{'the built-in four indices' if self.source == 'fallback' else f'the list of {self.as_of}'}"
-                    f" and retrying in {RETRY_SECONDS // 60} minutes"
-                )
-                return
-            self._write_cache(today, instruments)
-            self._use(instruments, today.isoformat(), today)
+        loaded = self.source != 'fallback'
+        if loaded and time.monotonic() < self._retry_at:
+            return
+        if not self._lock.acquire(blocking=not loaded, timeout=-1 if loaded else COLD_START_WAIT_SECONDS):
+            return
+        try:
+            if self._checked_on != today:
+                self._refresh(today)
+        finally:
+            self._lock.release()
 
-    def _use(self, instruments: List[Instrument], as_of: str, checked_on: date) -> None:
-        self._set(instruments)
-        self.source, self.as_of, self._checked_on = 'instrument-master', as_of, checked_on
-
-    def _use_newest_cache(self) -> None:
-        """Without today's list, an older cached one beats the built-in fallback."""
+    def _refresh(self, today: date) -> None:
+        cached = self._read_cache(self._cache_path(today))
+        if cached:
+            self._use(cached, today)
+            self._checked_on = today
+            return
         if self.source == 'fallback':
+            # An older list beats the built-in four, and lets other lookups stop waiting
             instruments, as_of = self._newest_cache()
             if instruments:
-                self._set(instruments)
-                self.source, self.as_of = 'instrument-master', as_of
+                self._use(instruments, date.fromisoformat(as_of))
+        if not self.refresh:
+            self._checked_on = today
+            return
+        if time.monotonic() < self._retry_at:
+            return
+        try:
+            started = time.monotonic()
+            lines, published = self._fetch(self.url)
+            instruments = parse(lines)
+            logger.info(f"Instrument list downloaded: {len(instruments)} underlyings "
+                        f"in {time.monotonic() - started:.1f}s")
+        except Exception as e:
+            self._retry_at = time.monotonic() + RETRY_SECONDS
+            logger.warning(
+                f"Instrument list download failed ({type(e).__name__}); using "
+                f"{'the built-in four indices' if self.source == 'fallback' else f'the list of {self.as_of}'}"
+                f" and retrying in {RETRY_SECONDS // 60} minutes"
+            )
+            return
+        as_of = min(published or today, today)
+        self._write_cache(as_of, instruments)
+        self._use(instruments, as_of)
+        if as_of < today and self._stale_retry_on != today:
+            self._stale_retry_on = today
+            self._retry_at = time.monotonic() + STALE_RETRY_SECONDS
+            logger.info(f"Instrument list was last published on {as_of}; checking once more later today")
+        else:
+            self._checked_on = today
+
+    def _use(self, instruments: List[Instrument], as_of: date) -> None:
+        self._set(instruments)
+        self.source, self.as_of = 'instrument-master', as_of.isoformat()
 
     def lookup(self, symbol: str) -> Optional[Instrument]:
         """Find an underlying by symbol, index display name or alias (case-insensitive)."""
