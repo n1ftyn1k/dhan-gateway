@@ -3,7 +3,7 @@
   "name": "io.github.n1ftyn1k/dhan-gateway",
   "title": "dhan-gateway",
   "description": "Read-only DhanHQ option chains, greeks, expiries and OHLC via a self-hosted dhan-gateway.",
-  "version": "0.2.0",
+  "version": "0.1.0",
   "repository": {
     "url": "https://github.com/n1ftyn1k/dhan-gateway",
     "source": "github"
@@ -11,8 +11,9 @@
   "packages": [
     {
       "registryType": "pypi",
-      "identifier": "dhan-gateway",
-      "version": "0.2.0",
+      "identifier": "dhan-gateway-mcp",
+      "version": "0.1.0",
+      "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"
       },

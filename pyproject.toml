@@ -42,13 +42,14 @@ server = [
   "redis>=5.0",
 ]
 postgres = ["psycopg2-binary>=2.9.10"]
-# `dhan-gateway-mcp`: MCP server that talks to a running gateway over HTTP
+# MCP server that talks to a running gateway over HTTP. The `dhan-gateway-mcp` command is installed by
+# the companion distribution in packages/dhan-gateway-mcp; with this extra alone, run
+# `python -m dhan_gateway.mcp_server`.
 mcp = ["mcp>=2,<3"]
 dev = ["pytest>=8.0", "ruff>=0.9", "mcp>=2,<3", "responses>=0.25"]
 
 [project.scripts]
 dhan-gateway = "dhan_gateway.app:main"
-dhan-gateway-mcp = "dhan_gateway.mcp_server:main"
 dhan-token = "dhan_gateway.cli:main"
 
 [project.urls]

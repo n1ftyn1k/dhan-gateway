@@ -1,5 +1,6 @@
 """`dhan-gateway-mcp`: MCP tools against a mocked gateway (no network)."""
 import json
+import tomllib
 from pathlib import Path
 
 import anyio
@@ -267,8 +268,24 @@ def test_main_selects_the_transport(monkeypatch, argv, expected):
     assert started == [expected]
 
 
-def test_registry_manifest_matches_the_readme_marker():
-    """The MCP registry verifies PyPI ownership through `mcp-name:` in the package README."""
+def test_companion_package_and_registry_manifest_are_in_lockstep():
+    """`dhan-gateway-mcp` on PyPI owns the command; the MCP registry verifies that package's README."""
+    package = REPO / "packages" / "dhan-gateway-mcp"
+    project = tomllib.loads((package / "pyproject.toml").read_text())["project"]
+    assert project["version"] == __version__
+    assert project["dependencies"] == [f"dhan-gateway[mcp]=={__version__}"]
+    assert project["scripts"] == {"dhan-gateway-mcp": "dhan_gateway.mcp_server:main"}
+
     manifest = json.loads((REPO / "server.json").read_text())
-    assert f"<!-- mcp-name: {manifest['name']} -->" in (REPO / "README.md").read_text()
-    assert manifest["packages"][0]["identifier"] == "dhan-gateway"
+    assert manifest["version"] == __version__
+    assert manifest["packages"] == [manifest["packages"][0]]
+    assert manifest["packages"][0]["identifier"] == project["name"] == "dhan-gateway-mcp"
+    assert manifest["packages"][0]["version"] == __version__
+    assert manifest["packages"][0]["runtimeHint"] == "uvx"
+    assert f"<!-- mcp-name: {manifest['name']} -->\n" in (package / "README.md").read_text()
+
+
+def test_main_package_does_not_claim_the_command():
+    """Two distributions owning one script: uninstalling either would delete it for both."""
+    scripts = tomllib.loads((REPO / "pyproject.toml").read_text())["project"]["scripts"]
+    assert "dhan-gateway-mcp" not in scripts
