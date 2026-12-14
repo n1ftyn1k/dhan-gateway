@@ -1,5 +1,7 @@
 # dhan-gateway
 
+<!-- mcp-name: io.github.n1ftyn1k/dhan-gateway -->
+
 [![CI](https://github.com/n1ftyn1k/dhan-gateway/actions/workflows/ci.yml/badge.svg)](https://github.com/n1ftyn1k/dhan-gateway/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/github/license/n1ftyn1k/dhan-gateway)](LICENSE)
 [![PyPI](https://img.shields.io/pypi/v/dhan-gateway)](https://pypi.org/project/dhan-gateway/)
