@@ -50,6 +50,7 @@ src/dhan_gateway/
   database.py        SQLAlchemy models (SQLite + PostgreSQL)
   notifier.py        SMTP / webhook / Telegram
   cli.py             dhan-token
+  mcp_server.py      dhan-gateway-mcp: MCP tools over the gateway's HTTP API (never imports the app)
   routes/            Flask blueprints
 ```
 

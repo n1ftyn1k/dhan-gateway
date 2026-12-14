@@ -136,6 +136,17 @@ curl -H "access-token: $(dhan-token get)" https://api.dhan.co/v2/profile
 
 `renew` invalidates the previous token on Dhan's side (one active token per account), and Dhan allows one generation every 2 minutes. There is intentionally no command or endpoint that prints a TOTP code.
 
+## Use with Claude / MCP clients
+
+`dhan-gateway-mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server that exposes the gateway's read endpoints (option chain, strike-by-delta, expiries, underlying price, OHLC, token status) as read-only tools for Claude Desktop, Claude Code and other MCP clients. It is a separate, thin process that calls a running gateway over HTTP with the API key, so assistants share the same token, cache and rate limiter.
+
+```bash
+pip install "dhan-gateway[mcp]"
+claude mcp add dhan-gateway -e DHAN_GATEWAY_API_KEY=<your GATEWAY_API_KEY> -- dhan-gateway-mcp
+```
+
+Setup for Claude Desktop, the tool reference and security notes: [docs/mcp.md](docs/mcp.md).
+
 ## Configuration
 
 All configuration is environment variables; `.env` in the working directory is loaded automatically. [`.env.example`](.env.example) documents every option.
@@ -206,7 +217,7 @@ This service holds credentials that can generate a trading session for your acco
 
 ## Roadmap
 
-v0.2 candidates: MCP server, storage plugins, OpenAPI spec, Prometheus metrics, instrument-master symbol resolution, the 10-scrips/8s option-chain limiter, websocket relay, multi-account. Details and good first issues: [docs/ROADMAP.md](docs/ROADMAP.md).
+v0.2 candidates: storage plugins, OpenAPI spec, Prometheus metrics, instrument-master symbol resolution, the 10-scrips/8s option-chain limiter, websocket relay, multi-account. Details and good first issues: [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Contributing
 
