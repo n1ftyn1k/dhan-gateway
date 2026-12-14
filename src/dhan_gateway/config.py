@@ -82,6 +82,10 @@ class Config:
     CACHE_EXPIRY_TTL = int(os.getenv('CACHE_EXPIRY_TTL', 3600))
     CACHE_UNDERLYING_PRICE_TTL = int(os.getenv('CACHE_UNDERLYING_PRICE_TTL', 10))
 
+    # Instrument master (Dhan's detailed scrip master CSV; public, no token needed)
+    INSTRUMENTS_URL = os.getenv('INSTRUMENTS_URL') or 'https://images.dhan.co/api-data/api-scrip-master-detailed.csv'
+    INSTRUMENTS_REFRESH = _bool('INSTRUMENTS_REFRESH', 'true')
+
     # Minimum gap between upstream DhanHQ calls
     RATE_LIMIT_SECONDS = float(os.getenv('RATE_LIMIT_SECONDS', 3.1))
 

@@ -24,6 +24,7 @@ os.environ.update({
     "NOTIFY_CHANNELS": "",
     "CORS_ORIGINS": "",
     "RATE_LIMIT_SECONDS": "0",
+    "INSTRUMENTS_REFRESH": "false",
 })
 
 

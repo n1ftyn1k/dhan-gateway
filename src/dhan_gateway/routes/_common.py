@@ -10,10 +10,9 @@ from flask import g, jsonify, request
 
 from dhan_gateway.database import log_api_request
 from dhan_gateway.dhanhq_client import DhanHQError, DhanHQTokenError
+from dhan_gateway.instruments import instrument_master
 
 logger = logging.getLogger(__name__)
-
-SUPPORTED_SYMBOLS = ('NIFTY', 'BANKNIFTY', 'SENSEX', 'FINNIFTY')
 
 
 class ApiError(Exception):
@@ -26,10 +25,13 @@ class ApiError(Exception):
 
 
 def require_symbol(symbol: str) -> str:
-    """Normalise a symbol or raise a 400."""
-    if symbol.upper() not in SUPPORTED_SYMBOLS:
-        raise ApiError(f"Unsupported symbol: {symbol}")
-    return symbol.upper()
+    """Return Dhan's canonical symbol for an index or F&O stock, or raise a 404."""
+    instrument = instrument_master.lookup(symbol)
+    if instrument is None:
+        suggestions = instrument_master.suggest(symbol)
+        hint = f" Did you mean: {', '.join(suggestions)}?" if suggestions else ""
+        raise ApiError(f"Unknown symbol: {symbol}.{hint} Search with GET /api/v1/symbols?q=", 404)
+    return instrument.symbol
 
 
 def api_endpoint(view: Callable) -> Callable:
