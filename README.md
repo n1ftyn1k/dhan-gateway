@@ -45,7 +45,7 @@ python3 -c "import secrets; print('GATEWAY_API_KEY=' + secrets.token_urlsafe(32)
 python3 -c "import secrets; print('FLASK_SECRET_KEY=' + secrets.token_hex(32))"
 $EDITOR .env
 
-docker compose up -d      # add --build until the v0.1.0 image is published
+docker compose up -d
 ```
 
 Auto-renewal turns itself on once both `DHANHQ_TOTP_SECRET` and `DHANHQ_PIN` are set (set `AUTO_RENEWAL_ENABLED=false` to opt out). On first start the gateway sees there is no token and generates one. Check it:

@@ -327,7 +327,7 @@ class GatewayClient:
     def symbols(self, q: str | None = None, type: str | None = None, limit: int | None = None) -> SymbolSearch:
         """Search the symbols the other methods accept.
 
-        Needs a gateway with the instrument master (releases after 0.1.0); older gateways
+        Needs a gateway with the instrument master (0.2.0 and newer); older gateways
         have no such route and this raises NotFoundError.
 
         Args:
