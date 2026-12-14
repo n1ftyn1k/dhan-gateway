@@ -7,6 +7,7 @@ server validates what it needs at startup via `Config.validate_server_config()`.
 """
 
 import logging
+import math
 import os
 import re
 from zoneinfo import ZoneInfo
@@ -41,6 +42,29 @@ def parse_backoff(value: str) -> list:
     except ValueError:
         return []
     return seconds if all(s > 0 for s in seconds) else []
+
+
+# Settings that could not be parsed; reported by validate_server_config
+_invalid_settings = []
+
+
+def _number(name: str, default, cast=int, fallback_name: str = None):
+    """Read a non-negative number; on a bad value keep the default and record the problem."""
+    for source in filter(None, (name, fallback_name)):
+        raw = os.getenv(source)
+        if raw:
+            break
+    else:
+        return default
+    try:
+        value = cast(raw)
+        if value < 0 or not math.isfinite(value):
+            raise ValueError
+        return value
+    except ValueError:
+        kind = 'a whole number' if cast is int else 'a number'
+        _invalid_settings.append(f"{source} must be {kind} >= 0, got {raw!r}.")
+        return default
 
 
 class Config:
@@ -82,8 +106,22 @@ class Config:
     CACHE_EXPIRY_TTL = int(os.getenv('CACHE_EXPIRY_TTL', 3600))
     CACHE_UNDERLYING_PRICE_TTL = int(os.getenv('CACHE_UNDERLYING_PRICE_TTL', 10))
 
-    # Minimum gap between upstream DhanHQ calls
-    RATE_LIMIT_SECONDS = float(os.getenv('RATE_LIMIT_SECONDS', 3.1))
+    # Upstream rate limits per Dhan API category (https://docs.dhanhq.co/api/v2/, "Rate Limits").
+    # 0 turns a limit off. Dhan allows one option-chain request per 3 s, measured on arrival;
+    # the default leaves 0.1 s of headroom for network jitter.
+    RATE_LIMIT_OPTION_CHAIN_SECONDS = _number(
+        'RATE_LIMIT_OPTION_CHAIN_SECONDS', 3.1, float, fallback_name='RATE_LIMIT_SECONDS'
+    )
+    # RATE_LIMIT_SECONDS is the deprecated v0.1 name of the option-chain interval
+    RATE_LIMIT_SECONDS_IN_USE = bool(
+        os.getenv('RATE_LIMIT_SECONDS') and not os.getenv('RATE_LIMIT_OPTION_CHAIN_SECONDS')
+    )
+    RATE_LIMIT_OPTION_CHAIN_SCRIPS = _number('RATE_LIMIT_OPTION_CHAIN_SCRIPS', 10)
+    RATE_LIMIT_OPTION_CHAIN_SCRIPS_WINDOW = _number('RATE_LIMIT_OPTION_CHAIN_SCRIPS_WINDOW', 8.0, float)
+    RATE_LIMIT_DATA_PER_SECOND = _number('RATE_LIMIT_DATA_PER_SECOND', 5)
+    RATE_LIMIT_DATA_PER_DAY = _number('RATE_LIMIT_DATA_PER_DAY', 100000)
+    RATE_LIMIT_QUOTE_PER_SECOND = _number('RATE_LIMIT_QUOTE_PER_SECOND', 1)
+    RATE_LIMIT_OTHER_PER_SECOND = _number('RATE_LIMIT_OTHER_PER_SECOND', 20)
 
     # Token Management
     TOKEN_REFRESH_BUFFER_MINUTES = 30
@@ -114,7 +152,7 @@ class Config:
     @classmethod
     def validate_server_config(cls):
         """Refuse to start the HTTP server with missing or unsafe settings."""
-        problems = []
+        problems = list(_invalid_settings)
         if not cls.DHANHQ_CLIENT_ID:
             problems.append("DHANHQ_CLIENT_ID is required (your Dhan client ID).")
         if not cls.GATEWAY_API_KEY:
@@ -177,3 +215,8 @@ def setup_logging():
     logging.getLogger('dhan_gateway').setLevel(getattr(logging, Config.LOG_LEVEL.upper(), logging.INFO))
     for name in ('urllib3', 'requests'):
         logging.getLogger(name).setLevel(logging.WARNING)
+    if Config.RATE_LIMIT_SECONDS_IN_USE:
+        logging.getLogger(__name__).warning(
+            "RATE_LIMIT_SECONDS is deprecated: it now sets only the option-chain interval. "
+            "Use RATE_LIMIT_OPTION_CHAIN_SECONDS instead."
+        )

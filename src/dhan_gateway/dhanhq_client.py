@@ -6,7 +6,6 @@ rate limiting, retries, and error handling.
 """
 
 import logging
-import threading
 import time
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
@@ -15,6 +14,8 @@ import requests
 
 from dhan_gateway.config import get_config
 from dhan_gateway.database import log_api_request
+from dhan_gateway.ratelimit import DailyLimitExceeded, RateLimiter, bucket_for
+from dhan_gateway.ratelimit import limiters as _shared_limiters
 from dhan_gateway.token_manager import token_manager
 
 # Setup logging
@@ -32,6 +33,15 @@ class DhanHQError(Exception):
 class DhanHQTokenError(DhanHQError):
     """No usable access token: none stored, or Dhan rejected it."""
     pass
+
+
+class DhanHQRateLimitError(DhanHQError):
+    """A daily upstream request cap is used up; the message is safe to show to clients."""
+
+    def __init__(self, message: str, retry_after: int):
+        super().__init__(message)
+        # Seconds until the cap resets
+        self.retry_after = retry_after
 
 
 def pick_strike_by_delta(option_chain: List[Dict[str, Any]], target_delta: float,
@@ -69,15 +79,13 @@ class DhanHQClient:
     DhanHQ API client with automatic token management and rate limiting.
 
     Handles authentication, rate limiting, and error handling for DhanHQ API calls.
-    Rate limit: 1 request per 3 seconds as per API documentation.
+    Each Dhan API category has its own limiter (see dhan_gateway.ratelimit).
     """
 
-    def __init__(self):
+    def __init__(self, limiters: Optional[Dict[str, RateLimiter]] = None):
         self.base_url = config.DHANHQ_BASE_URL
         self.client_id = config.DHANHQ_CLIENT_ID
-        self.last_request_time = 0
-        self.min_request_interval = config.RATE_LIMIT_SECONDS
-        self._rate_limit_lock = threading.Lock()
+        self._limiters = limiters if limiters is not None else _shared_limiters
 
         # Security ID mappings for major indices
         self.security_mappings = {
@@ -87,18 +95,15 @@ class DhanHQClient:
             "FINNIFTY": {"security_id": "27", "segment": "IDX_I", "instrument": "INDEX"}
         }
 
-    def _wait_for_rate_limit(self):
-        """Ensure rate limiting compliance (serialised across request threads)."""
-        with self._rate_limit_lock:
-            current_time = time.time()
-            time_since_last_request = current_time - self.last_request_time
-
-            if time_since_last_request < self.min_request_interval:
-                wait_time = self.min_request_interval - time_since_last_request
-                logger.debug(f"Rate limiting: waiting {wait_time:.2f} seconds")
-                time.sleep(wait_time)
-
-            self.last_request_time = time.time()
+    def _wait_for_rate_limit(self, endpoint: str, data: Optional[Dict[str, Any]] = None):
+        """Wait on the limiter of the endpoint's bucket (serialised across request threads)."""
+        scrip = (data or {}).get("UnderlyingScrip")
+        try:
+            waited = self._limiters[bucket_for(endpoint)].acquire(None if scrip is None else str(scrip))
+        except DailyLimitExceeded as e:
+            raise DhanHQRateLimitError(str(e), e.retry_after) from None
+        if waited:
+            logger.debug(f"Rate limiting {endpoint}: waited {waited:.2f} seconds")
 
     def _make_request(self, endpoint: str, data: Dict[str, Any] = None,
                      method: str = "POST", max_retries: int = 3) -> Dict[str, Any]:
@@ -131,7 +136,7 @@ class DhanHQClient:
 
         for attempt in range(max_retries):
             # Inside the loop: retries count against Dhan's rate limit too
-            self._wait_for_rate_limit()
+            self._wait_for_rate_limit(endpoint, data)
             try:
                 logger.debug(f"DhanHQ API request to {endpoint} (attempt {attempt + 1}/{max_retries})")
                 start_time = time.time()
