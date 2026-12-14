@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Symbol resolution through Dhan's instrument master: every route that takes a `{symbol}` now accepts any index (MIDCPNIFTY, BANKEX, ...) or F&O stock (RELIANCE, HDFCBANK, ...), case-insensitively and with Dhan's display names as aliases (`Nifty 50`). The list is downloaded once a day, reduced to about 400 underlyings and cached in the data directory; without it the four v0.1 indices keep working.
+- `GET /api/v1/symbols?q=&type=index|stock&limit=`: search the supported underlyings with their security ID and segment.
+- OHLC routes serve equity candles for F&O stocks.
+- `INSTRUMENTS_URL` and `INSTRUMENTS_REFRESH` settings.
+
+### Changed
+
+- An unknown symbol is now a 404 with suggestions (was a 400 `Unsupported symbol`).
+- Responses carry Dhan's canonical symbol when the request used an alias or another spelling.
+
 ## [0.1.0] - 2026-12-14
 
 First public release.
