@@ -9,7 +9,6 @@ v0.1 is deliberately small: token ownership and renewal, option chain / expiry /
 - **OpenAPI spec.** A generated OpenAPI 3 document and Swagger UI at `/docs`, so clients can be generated and the endpoint table stops being hand-maintained.
 - **Prometheus metrics.** `/metrics` is JSON today. Add a Prometheus text endpoint: upstream calls, cache hit ratio, rate-limiter wait time, token seconds-to-expiry, renewal outcomes.
 - **Instrument-master symbol resolution.** Replace the hard-coded four-index map with Dhan's instrument master (scrip master CSV), downloaded and cached daily, so any index, stock or F&O underlying resolves by symbol.
-- **10-scrips / 8-seconds limiter.** Dhan limits the option chain to 1 request per 3 s *and* 10 unique scrips per 8 s. v0.1 enforces only a global gap; add per-endpoint buckets (option chain, data 5/s + 100k/day, quote 1/s) including the unique-scrip window.
 - **Websocket relay.** One upstream Dhan market-feed connection fanned out to many local websocket/SSE clients.
 - **Multi-account.** Several Dhan accounts in one gateway, each with its own credentials, token, limiter and API key scope.
 

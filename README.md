@@ -22,7 +22,7 @@ dhan-gateway solves this by putting one process in front of the API:
 
 - It is the **only** thing that holds the access token. It generates a fresh one daily with Dhan's official `generateAccessToken` API (client ID + PIN + TOTP), retries on failure, catches up after downtime, and notifies you (SMTP, webhook or Telegram) if renewal fails.
 - Your trading bots, n8n workflows, Google Sheets scripts and Node services call the gateway over plain HTTP with one static API key. None of them ever see a Dhan credential.
-- Responses are cached (Redis, or in-process with zero setup), concurrent requests for the same uncached chain share a single upstream call, and all upstream calls are serialised behind a rate limiter. Ten clients polling the NIFTY option chain cost one upstream request per cache period (60 s by default).
+- Responses are cached (Redis, or in-process with zero setup), concurrent requests for the same uncached chain share a single upstream call, and every upstream call waits on a rate limiter for its Dhan API category (option chain, data, quote), so candles are not held back by the option-chain interval. Ten clients polling the NIFTY option chain cost one upstream request per cache period (60 s by default).
 
 ## When NOT to use it
 
@@ -115,7 +115,7 @@ Supported symbols in v0.1: `NIFTY`, `BANKNIFTY`, `FINNIFTY`, `SENSEX`. Responses
 
 Dates are `YYYY-MM-DD` and **both ends of a range are inclusive**: `from_date=2026-12-01&to_date=2026-12-10` returns candles for the 1st through the 10th. (Dhan's own daily API excludes the end date; the gateway adjusts for that.) Ranges that include today are cached for `CACHE_OPTION_CHAIN_TTL` seconds, closed ranges for `CACHE_OHLC_TTL`.
 
-Errors are `{"success": false, "error": "..."}` with status 400 (bad input), 401 (missing/wrong gateway key), 404, 503 (the gateway has no valid Dhan token) or 500 (upstream or internal failure).
+Errors are `{"success": false, "error": "..."}` with status 400 (bad input), 401 (missing/wrong gateway key), 404, 429 (Dhan's daily data-API cap is used up), 503 (the gateway has no valid Dhan token) or 500 (upstream or internal failure).
 
 ## The `dhan-token` CLI
 
@@ -157,7 +157,13 @@ All configuration is environment variables; `.env` in the working directory is l
 | `CACHE_OHLC_TTL` | `86400` | Seconds |
 | `CACHE_EXPIRY_TTL` | `3600` | Seconds |
 | `CACHE_UNDERLYING_PRICE_TTL` | `10` | Seconds |
-| `RATE_LIMIT_SECONDS` | `3.1` | Minimum gap between upstream Dhan calls |
+| `RATE_LIMIT_OPTION_CHAIN_SECONDS` | `3` | Seconds between option-chain / expiry-list calls to Dhan |
+| `RATE_LIMIT_OPTION_CHAIN_SCRIPS` / `RATE_LIMIT_OPTION_CHAIN_SCRIPS_WINDOW` | `10` / `8` | Option chain: unique underlyings allowed per window (seconds) |
+| `RATE_LIMIT_DATA_PER_SECOND` | `5` | Candle (data API) calls to Dhan per second |
+| `RATE_LIMIT_DATA_PER_DAY` | `100000` | Candle calls per day; beyond it the gateway answers 429 until midnight in `TIMEZONE` |
+| `RATE_LIMIT_QUOTE_PER_SECOND` | `1` | Market-quote calls per second |
+| `RATE_LIMIT_OTHER_PER_SECOND` | `20` | Any other Dhan call (e.g. token validation via the profile API) |
+| `RATE_LIMIT_SECONDS` | unset | Deprecated alias of `RATE_LIMIT_OPTION_CHAIN_SECONDS` (logs a warning) |
 | `DHANHQ_BASE_URL` | `https://api.dhan.co/v2` | Dhan API base URL (e.g. Dhan's sandbox) |
 | `SERVICE_HOST` / `SERVICE_PORT` | `127.0.0.1` / `5003` | Bind address when running `dhan-gateway` directly. Ignored under docker compose, which pins `0.0.0.0:5003` inside the container. |
 | `GATEWAY_HOST_PORT` | `5003` | docker compose only: host port published on `127.0.0.1` |
@@ -198,13 +204,13 @@ This service holds credentials that can generate a trading session for your acco
 - **Single account, single key.** One Dhan account per gateway and one shared API key for all clients; no per-client keys, scopes or audit trail.
 - **Single process.** No horizontal scaling; the in-process cache and rate limiter are per process.
 - **Token expiry source.** Expiry is read from the token's JWT `exp` claim. If that is ever unreadable the gateway falls back to Dhan's `expiryTime` field, which carries no UTC offset; it is interpreted as Indian time, which is inferred from Dhan's examples and not confirmed by their documentation.
-- **One global rate limit.** Every upstream call waits `RATE_LIMIT_SECONDS` after the previous one, including OHLC calls that Dhan would allow faster. Dhan's "10 unique scrips per 8 seconds" option-chain rule is not modelled separately.
+- **Rate-limit state is in memory.** The `RATE_LIMIT_*` settings default to Dhan's documented limits (`0` turns one off) and are enforced per process: the daily data-API count restarts from zero when the gateway restarts, and calls made to Dhan outside the gateway are not counted. Dhan does not document when its daily count resets; the gateway assumes midnight in `TIMEZONE`. The option-chain interval applies to the whole bucket (chains and expiry lists for all symbols), which is stricter than Dhan requires.
 - **Underlying price freshness.** `/underlying-price` is taken from the cached option chain, so it can lag by up to `CACHE_OPTION_CHAIN_TTL`.
 - **Four indices only**, read-only market data, token stored unencrypted (see above).
 
 ## Roadmap
 
-v0.2 candidates: MCP server, storage plugins, OpenAPI spec, Prometheus metrics, instrument-master symbol resolution, the 10-scrips/8s option-chain limiter, websocket relay, multi-account. Details and good first issues: [docs/ROADMAP.md](docs/ROADMAP.md).
+v0.2 candidates: MCP server, storage plugins, OpenAPI spec, Prometheus metrics, instrument-master symbol resolution, websocket relay, multi-account. Details and good first issues: [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Contributing
 
