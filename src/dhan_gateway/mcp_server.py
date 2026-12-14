@@ -21,6 +21,8 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
+from dhan_gateway import __version__
+
 DEFAULT_URL = 'http://127.0.0.1:5003'
 # An option-chain cache miss can queue behind the gateway's ~3 s upstream rate limiter
 DEFAULT_TIMEOUT = 30.0
@@ -36,6 +38,7 @@ READ_ONLY = ToolAnnotations(read_only_hint=True)
 
 mcp = MCPServer(
     'dhan-gateway',
+    version=__version__,
     instructions=(
         "Read-only Indian index market data from the DhanHQ broker API, served through a self-hosted "
         "dhan-gateway: option chains with greeks, expiry dates, spot prices and OHLC candles for NIFTY, "
@@ -72,7 +75,7 @@ def _get(path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
 
     Raises:
         ToolError: With a message that is safe to show to the model: it never
-            contains the API key, the request URL or a response body.
+            contains the API key or the request URL.
     """
     try:
         url, api_key, timeout = settings()
@@ -80,7 +83,9 @@ def _get(path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
         raise ToolError(str(e)) from None
 
     try:
-        response = requests.get(f"{url}/api/v1{path}", params=params, headers={'X-API-Key': api_key}, timeout=timeout)
+        # Never follow a redirect: it would carry the API key to wherever it points
+        response = requests.get(f"{url}/api/v1{path}", params=params, headers={'X-API-Key': api_key},
+                                timeout=timeout, allow_redirects=False)
     except requests.RequestException as e:
         # str(e) carries the request URL
         raise ToolError(
@@ -98,17 +103,22 @@ def _get(path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
         return body.get('data')
 
     status = response.status_code
+    if 300 <= status < 400:
+        raise ToolError(
+            f"dhan-gateway answered with a redirect ({status}). DHAN_GATEWAY_URL is probably wrong, "
+            "or it points at a proxy that wants its own login."
+        )
     if status == 401:
         raise ToolError("dhan-gateway rejected the API key (401). Check DHAN_GATEWAY_API_KEY.")
-    if status == 503:
+    error = body.get('error')
+    if status == 503 and 'token' in str(error).lower():
         raise ToolError(
             "dhan-gateway has no valid DhanHQ access token (503). Renew it on the gateway "
             "(`dhan-token renew` or its /auth/manual page), then retry."
         )
-    error = body.get('error') or 'unexpected response'
-    if status in (400, 404):
-        raise ToolError(f"dhan-gateway rejected the request ({status}): {error}")
-    raise ToolError(f"dhan-gateway error ({status}): {error}")
+    if status == 503:
+        raise ToolError("dhan-gateway is unavailable (503). Retry shortly.")
+    raise ToolError(f"dhan-gateway returned an error ({status}): {error or 'unexpected response'}")
 
 
 def _date_params(from_date: date | None, to_date: date | None) -> dict[str, str]:
@@ -132,13 +142,18 @@ def get_option_chain(
 
     A full chain has a hundred or more strikes. Pass `strikes_around_atm` (10 is a good start) unless you
     need every strike: the chain is then cut to the strike nearest the underlying price plus that many
-    strikes on each side. Use get_expiry_dates to list valid expiries.
+    strikes on each side. If the gateway reports no underlying price there is no at-the-money strike to
+    centre on: the full chain is returned with a `note` saying so. Use get_expiry_dates to list valid
+    expiries.
     """
     data = _get(f"/option-chain/{symbol}/{expiry.isoformat()}" if expiry else f"/option-chain/{symbol}")
     chain, price = data.get('option_chain'), data.get('underlying_price')
-    if strikes_around_atm and chain and price:
-        atm = min(range(len(chain)), key=lambda i: abs(chain[i]['strikePrice'] - price))
-        data['option_chain'] = chain[max(atm - strikes_around_atm, 0):atm + strikes_around_atm + 1]
+    if strikes_around_atm and chain:
+        if price:
+            atm = min(range(len(chain)), key=lambda i: abs(chain[i]['strikePrice'] - price))
+            data['option_chain'] = chain[max(atm - strikes_around_atm, 0):atm + strikes_around_atm + 1]
+        else:
+            data['note'] = "strikes_around_atm was not applied: no underlying price, so this is the full chain"
     return data
 
 
@@ -162,7 +177,7 @@ def find_strike_by_delta(
 
 @mcp.tool(annotations=READ_ONLY)
 def get_expiry_dates(symbol: Symbol) -> dict[str, Any]:
-    """List the available option expiry dates (YYYY-MM-DD, nearest first) for an index."""
+    """List the available option expiry dates (YYYY-MM-DD) for an index, in the order Dhan sends them."""
     return _get(f"/expiry-dates/{symbol}")
 
 
@@ -183,7 +198,8 @@ def get_ohlc_daily(
 ) -> dict[str, Any]:
     """Get daily OHLC candles for an index. Both dates are inclusive; the default is the last 30 days.
 
-    Returns `count` and `data` (the candles), plus the resolved `from_date` and `to_date`.
+    Returns `count` and `data`: a list of candles, each with `timestamp` (Unix epoch seconds as sent by
+    Dhan; convert it in Asia/Kolkata), `open`, `high`, `low`, `close` and `volume`.
     """
     return _get(f"/ohlc/daily/{symbol}", _date_params(from_date, to_date))
 
@@ -197,8 +213,11 @@ def get_ohlc_intraday(
 ) -> dict[str, Any]:
     """Get intraday OHLC candles for an index. Both dates are inclusive; the default is today only.
 
-    At most 90 days per request. One-minute candles over many days are large: prefer a wider interval
-    or a short range.
+    `to_date` may be at most 90 days after `from_date` (91 days inclusive). One-minute candles over many
+    days are large: prefer a wider interval or a short range.
+
+    Returns `count` and `data`: a list of candles, each with `timestamp` (Unix epoch seconds as sent by
+    Dhan; convert it in Asia/Kolkata), `open`, `high`, `low`, `close` and `volume`.
     """
     return _get(f"/ohlc/intraday/{symbol}", {'interval': interval, **_date_params(from_date, to_date)})
 
@@ -214,7 +233,11 @@ def get_ohlc_historical(
 ) -> dict[str, Any]:
     """Get OHLC candles for an index between two dates, both inclusive.
 
-    Daily candles by default. With an intraday `interval` the range is limited to 90 days per request.
+    Daily candles by default. With an intraday `interval`, `to_date` may be at most 90 days after
+    `from_date` (91 days inclusive).
+
+    Returns `count` and `data`: a list of candles, each with `timestamp` (Unix epoch seconds as sent by
+    Dhan; convert it in Asia/Kolkata), `open`, `high`, `low`, `close` and `volume`.
     """
     return _get(f"/ohlc/historical/{symbol}/{from_date.isoformat()}/{to_date.isoformat()}", {'interval': interval})
 
@@ -224,9 +247,15 @@ def get_token_status() -> dict[str, Any]:
     """Check whether the gateway holds a valid DhanHQ access token.
 
     Returns has_token, is_valid, expires_at, minutes_until_expiry and renewal history. The token itself
-    is never returned. Call this first when other tools fail with a "no valid DhanHQ access token" error.
+    and the Dhan client ID are never returned. Call this first when other tools fail with a "no valid
+    DhanHQ access token" error.
     """
-    return _get("/auth/status")
+    status = _get("/auth/status")
+    status.pop('client_id', None)
+    # The gateway's advice names its write endpoints, which no tool here can call
+    if 'recommendations' in status:
+        status['recommendations'] = [tip for tip in status['recommendations'] if '/auth/' not in tip]
+    return status
 
 
 def main(argv: list[str] | None = None) -> int:

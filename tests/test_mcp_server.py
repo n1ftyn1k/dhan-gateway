@@ -9,7 +9,7 @@ import responses
 from mcp.client import Client
 from responses import matchers
 
-from dhan_gateway import mcp_server
+from dhan_gateway import __version__, mcp_server
 
 GATEWAY = "http://gateway.test:5003"
 MCP_API_KEY = "mcp-test-gateway-key-0123456789abcdef"
@@ -46,6 +46,10 @@ def _session(action):
         async with Client(mcp_server.mcp) as client:
             return await action(client)
     return anyio.run(run)
+
+
+async def _value(value):
+    return value
 
 
 def call(name, arguments=None):
@@ -140,6 +144,8 @@ def test_chain_is_untrimmed_by_default(gateway):
 @pytest.mark.parametrize("status, gateway_error, expected", [
     (401, "Unauthorized", "DHAN_GATEWAY_API_KEY"),
     (503, "No valid DhanHQ access token. Renew it and retry.", "no valid DhanHQ access token"),
+    (503, "Service Unavailable", "unavailable"),
+    (503, None, "unavailable"),
     (400, "Unsupported symbol: NIFTY50", "Unsupported symbol: NIFTY50"),
     (404, "No expiry dates found for NIFTY", "No expiry dates found for NIFTY"),
     (500, "DhanHQ API request failed", "DhanHQ API request failed"),
@@ -150,6 +156,59 @@ def test_gateway_errors_become_tool_errors(gateway, status, gateway_error, expec
     assert expected in text
     assert str(status) in text
     assert MCP_API_KEY not in text
+
+
+def test_generic_503_does_not_blame_the_token(gateway):
+    expect(gateway, "/expiry-dates/NIFTY", status=503, body={"success": False, "error": "Service Unavailable"})
+    assert "token" not in error_text(call("get_expiry_dates", {"symbol": "NIFTY"}))
+
+
+@pytest.mark.parametrize("status", [301, 302, 307])
+def test_redirects_are_errors_and_are_not_followed(gateway, status):
+    gateway.get(f"{GATEWAY}/api/v1/auth/status", status=status,
+                headers={"Location": "http://login.test/sso?next=/api/v1/auth/status"})
+    text = error_text(call("get_token_status"))
+    assert str(status) in text
+    assert "DHAN_GATEWAY_URL" in text
+    assert "login.test" not in text
+    assert len(gateway.calls) == 1
+
+
+def test_server_reports_the_package_version():
+    assert _session(lambda client: _value(client.server_info)).version == __version__
+
+
+def test_token_status_hides_the_client_id_and_write_endpoint_advice(gateway):
+    expect(gateway, "/auth/status", {
+        "has_token": False, "is_valid": False, "client_id": "1000000001",
+        "recommendations": [
+            "Run `dhan-token renew` or POST /api/v1/auth/test-renewal to generate a token",
+            "Use /auth/initiate-oauth to start OAuth flow",
+            "Use /auth/manual-token to provide token manually",
+            "Consider providing new token manually if OAuth fails",
+        ],
+    })
+    result = call("get_token_status")
+    assert result.structured_content == {
+        "has_token": False, "is_valid": False,
+        "recommendations": ["Consider providing new token manually if OAuth fails"],
+    }
+    assert "1000000001" not in result.content[0].text
+
+
+@pytest.mark.parametrize("price", [0, None])
+def test_strikes_around_atm_without_an_underlying_price_returns_the_full_chain(gateway, price):
+    expect(gateway, "/option-chain/NIFTY", {**CHAIN, "underlying_price": price})
+    data = call("get_option_chain", {"symbol": "NIFTY", "strikes_around_atm": 2}).structured_content
+    assert data["option_chain"] == CHAIN["option_chain"]
+    assert "strikes_around_atm was not applied" in data["note"]
+
+
+@pytest.mark.parametrize("name", ["get_ohlc_daily", "get_ohlc_intraday", "get_ohlc_historical"])
+def test_ohlc_tools_describe_the_candles(name):
+    tools = {tool.name: tool for tool in _session(lambda client: client.list_tools()).tools}
+    for word in ("timestamp", "epoch seconds", "Asia/Kolkata", "open", "high", "low", "close", "volume"):
+        assert word in tools[name].description, word
 
 
 def test_non_json_error_response(gateway):
