@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `dhan_gateway.client.GatewayClient`: a typed Python client for the read endpoints, included in the core install (no server dependencies), with one exception type per failure mode (`AuthenticationError`, `NoTokenError`, `BadRequestError`, `NotFoundError`, `RateLimitedError`, `GatewayUnavailableError`).
+
 ## [0.1.0] - 2026-12-14
 
 First public release.

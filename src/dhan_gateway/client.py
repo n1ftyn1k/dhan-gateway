@@ -1,0 +1,379 @@
+"""Typed Python client for a running dhan-gateway's read endpoints.
+
+    from dhan_gateway.client import GatewayClient
+
+    with GatewayClient() as gateway:  # DHAN_GATEWAY_URL, DHAN_GATEWAY_API_KEY
+        chain = gateway.option_chain("NIFTY")
+
+Works on the core install (`pip install dhan-gateway`): this module imports
+nothing from the server side of the package. Every method is one authenticated
+GET and returns the `data` object of the gateway's response.
+"""
+
+import os
+from datetime import date, datetime
+from typing import Any, TypedDict
+from urllib.parse import quote
+
+import requests
+
+__all__ = [
+    "AuthenticationError",
+    "BadRequestError",
+    "Candle",
+    "ConfigurationError",
+    "ExpiryDates",
+    "GatewayClient",
+    "GatewayError",
+    "GatewayUnavailableError",
+    "NoTokenError",
+    "NotFoundError",
+    "Ohlc",
+    "OptionChain",
+    "OptionQuote",
+    "RateLimitedError",
+    "StrikeByDelta",
+    "StrikeRow",
+    "SymbolInfo",
+    "SymbolSearch",
+    "TokenStatus",
+    "UnderlyingPrice",
+]
+
+DEFAULT_URL = "http://127.0.0.1:5003"
+URL_ENV = "DHAN_GATEWAY_URL"
+API_KEY_ENV = "DHAN_GATEWAY_API_KEY"
+
+DateLike = date | str
+
+
+class GatewayError(Exception):
+    """Base class for every error raised by GatewayClient.
+
+    Attributes:
+        status_code: HTTP status of the gateway's response, or None when there was none.
+    """
+
+    def __init__(self, message: str, status_code: int | None = None):
+        super().__init__(message)
+        self.status_code = status_code
+
+
+class ConfigurationError(GatewayError, ValueError):
+    """The client was created without an API key."""
+
+
+class AuthenticationError(GatewayError):
+    """401: the gateway rejected the API key."""
+
+
+class BadRequestError(GatewayError):
+    """400: the gateway rejected a parameter (bad date, delta, interval, ...)."""
+
+
+class NotFoundError(GatewayError):
+    """404: unknown symbol, no matching strike or expiry, or a route this gateway version lacks."""
+
+
+class RateLimitedError(GatewayError):
+    """429: Dhan's daily data cap is used up.
+
+    Attributes:
+        retry_after: seconds to wait, from the Retry-After header; None if absent or not a number.
+    """
+
+    def __init__(self, message: str, status_code: int | None = 429, retry_after: int | None = None):
+        super().__init__(message, status_code)
+        self.retry_after = retry_after
+
+
+class GatewayUnavailableError(GatewayError):
+    """The gateway could not answer: 5xx, a redirect, a non-JSON body, or no connection."""
+
+
+class NoTokenError(GatewayUnavailableError):
+    """503: the gateway has no valid Dhan access token."""
+
+
+class OptionQuote(TypedDict, total=False):
+    delta: float
+    gamma: float
+    theta: float
+    vega: float
+    lastPrice: float
+    averagePrice: float
+    impliedVolatility: float
+    openInterest: int
+    previousOpenInterest: int
+    previousVolume: int
+    volume: int
+    securityId: int | str | None
+    topBidPrice: float
+    topBidQuantity: int
+    topAskPrice: float
+    topAskQuantity: int
+
+
+class StrikeRow(TypedDict):
+    strikePrice: float
+    ce: OptionQuote
+    pe: OptionQuote
+
+
+class OptionChain(TypedDict, total=False):
+    underlying_price: float
+    option_chain: list[StrikeRow]
+
+
+class StrikeByDelta(TypedDict):
+    symbol: str
+    expiry: str
+    target_delta: float
+    option_type: str
+    strike_price: float
+    underlying_price: float | None
+    details: dict[str, Any]
+
+
+class ExpiryDates(TypedDict):
+    symbol: str
+    expiry_dates: list[str]
+
+
+class UnderlyingPrice(TypedDict):
+    symbol: str
+    price: float
+
+
+class Candle(TypedDict):
+    timestamp: int
+    open: float
+    high: float
+    low: float
+    close: float
+    volume: int
+
+
+class Ohlc(TypedDict):
+    symbol: str
+    interval: str
+    from_date: str
+    to_date: str
+    count: int
+    data: list[Candle]
+
+
+class TokenStatus(TypedDict, total=False):
+    has_token: bool
+    is_valid: bool
+    expires_at: str | None
+    minutes_until_expiry: int | None
+    requires_refresh: bool
+    auth_method: str
+    client_id: str
+    last_renewed_at: str | None
+    renewal_count: int
+    last_renewal_result: str | None
+    oauth_configured: bool
+    recommendations: list[str]
+
+
+class SymbolInfo(TypedDict, total=False):
+    symbol: str
+    name: str
+    type: str
+    exchange: str
+    security_id: str
+    segment: str
+    instrument: str
+    has_options: bool
+
+
+class SymbolSearch(TypedDict):
+    symbols: list[SymbolInfo]
+    count: int
+    source: str
+    as_of: str | None
+
+
+def _segment(value: Any) -> str:
+    """One URL path segment; dates become YYYY-MM-DD and reserved characters are escaped (M&M, INDIA VIX)."""
+    return quote(_text(value), safe="")
+
+
+def _text(value: Any) -> str:
+    if isinstance(value, datetime):
+        value = value.date()
+    return value.isoformat() if isinstance(value, date) else str(value)
+
+
+def _retry_after(response: requests.Response) -> int | None:
+    try:
+        return int(response.headers.get("Retry-After", ""))
+    except ValueError:
+        return None
+
+
+class GatewayClient:
+    """Client for the read endpoints of a running dhan-gateway.
+
+    Args:
+        base_url: Gateway base URL. Default: $DHAN_GATEWAY_URL, else http://127.0.0.1:5003.
+        api_key: The gateway's GATEWAY_API_KEY. Default: $DHAN_GATEWAY_API_KEY.
+        timeout: Seconds to wait for each response. An uncached request can queue behind
+            the gateway's upstream rate limiter, so keep it well above RATE_LIMIT_SECONDS.
+        session: A requests.Session to use. The client closes only a session it created.
+
+    Raises:
+        ConfigurationError: no API key was given or found in the environment.
+
+    Dates are `datetime.date` or 'YYYY-MM-DD' strings; both ends of a range are inclusive.
+    Every method raises a GatewayError subclass on failure.
+    """
+
+    def __init__(self, base_url: str | None = None, api_key: str | None = None, timeout: float = 30.0,
+                 session: requests.Session | None = None):
+        self.base_url = (base_url or os.environ.get(URL_ENV) or DEFAULT_URL).rstrip("/")
+        self._api_key = api_key or os.environ.get(API_KEY_ENV) or ""
+        if not self._api_key:
+            raise ConfigurationError(f"No gateway API key: pass api_key or set {API_KEY_ENV} (the gateway's "
+                                     "GATEWAY_API_KEY)")
+        self.timeout = timeout
+        self._owns_session = session is None
+        self._session = session or requests.Session()
+
+    def __enter__(self) -> "GatewayClient":
+        return self
+
+    def __exit__(self, *exc_info: Any) -> None:
+        self.close()
+
+    def __repr__(self) -> str:
+        return f"GatewayClient(base_url={self.base_url!r})"
+
+    def close(self) -> None:
+        if self._owns_session:
+            self._session.close()
+
+    def option_chain(self, symbol: str, expiry: DateLike | None = None) -> OptionChain:
+        """Option chain with greeks for an expiry (default: the nearest one)."""
+        if expiry is None:
+            return self._get("api/v1/option-chain", symbol)
+        return self._get("api/v1/option-chain", symbol, expiry)
+
+    def strike_by_delta(self, symbol: str, expiry: DateLike, target_delta: float | str,
+                        option_type: str) -> StrikeByDelta:
+        """Strike whose delta is closest to `target_delta`.
+
+        Args:
+            target_delta: A decimal, 0 < |delta| <= 1: 0.3 means "30 delta". The sign is ignored.
+            option_type: 'CE' or 'PE'.
+        """
+        return self._get("api/v1/strike-by-delta", symbol, expiry, target_delta, option_type)
+
+    def expiry_dates(self, symbol: str) -> ExpiryDates:
+        """Available expiries, nearest first."""
+        return self._get("api/v1/expiry-dates", symbol)
+
+    def underlying_price(self, symbol: str) -> UnderlyingPrice:
+        """Spot price of the underlying, read from the gateway's cached option chain."""
+        return self._get("api/v1/underlying-price", symbol)
+
+    def ohlc_daily(self, symbol: str, from_date: DateLike | None = None, to_date: DateLike | None = None) -> Ohlc:
+        """Daily candles. Gateway defaults: the last 30 days, up to today."""
+        return self._get("api/v1/ohlc/daily", symbol, params={"from_date": from_date, "to_date": to_date})
+
+    def ohlc_intraday(self, symbol: str, interval: int | str, from_date: DateLike | None = None,
+                      to_date: DateLike | None = None) -> Ohlc:
+        """Intraday candles; at most 90 days per request. Gateway defaults: today only.
+
+        Args:
+            interval: Candle size in minutes: 1, 5, 15, 25 or 60.
+        """
+        return self._get("api/v1/ohlc/intraday", symbol,
+                         params={"interval": interval, "from_date": from_date, "to_date": to_date})
+
+    def ohlc_historical(self, symbol: str, from_date: DateLike, to_date: DateLike,
+                        interval: int | str | None = None) -> Ohlc:
+        """Candles between two dates.
+
+        Args:
+            interval: 'daily' (the gateway's default) or minutes: 1, 5, 15, 25 or 60.
+        """
+        return self._get("api/v1/ohlc/historical", symbol, from_date, to_date, params={"interval": interval})
+
+    def token_status(self) -> TokenStatus:
+        """State of the gateway's Dhan token. Never contains the token itself."""
+        return self._get("api/v1/auth/status")
+
+    def symbols(self, q: str | None = None, type: str | None = None, limit: int | None = None) -> SymbolSearch:
+        """Search the symbols the other methods accept.
+
+        Needs a gateway with the instrument master (releases after 0.1.0); older gateways
+        have no such route and this raises NotFoundError.
+
+        Args:
+            q: Prefix of the symbol or name.
+            type: 'index' or 'stock'.
+            limit: 1 to 50 (the gateway's default is 50).
+        """
+        return self._get("api/v1/symbols", params={"q": q, "type": type, "limit": limit})
+
+    def health(self) -> dict[str, Any]:
+        """The gateway's /health report, also when it says "unhealthy" (HTTP 503): check `status`."""
+        return self._get("health", enveloped=False)
+
+    def _get(self, prefix: str, *segments: Any, params: dict[str, Any] | None = None, enveloped: bool = True) -> Any:
+        path = "/".join([prefix, *(_segment(s) for s in segments)])
+        query = {name: _text(value) for name, value in (params or {}).items() if value is not None}
+        try:
+            response = self._session.get(
+                f"{self.base_url}/{path}",
+                params=query,
+                headers={"X-API-Key": self._api_key, "Accept": "application/json"},
+                timeout=self.timeout,
+                allow_redirects=False,
+            )
+        except requests.RequestException as e:
+            # Only the exception type: its text can carry the URL, and nothing here should echo request detail
+            raise GatewayUnavailableError(
+                self._safe(f"Cannot reach dhan-gateway at {self.base_url} ({type(e).__name__})")
+            ) from None
+
+        status = response.status_code
+        try:
+            body = response.json()
+        except ValueError:
+            body = None
+        if not isinstance(body, dict):
+            body = {}
+
+        if not enveloped and "status" in body and status in (200, 503):
+            return body
+        if status == 200 and enveloped and body.get("success") is True and "data" in body:
+            return body["data"]
+        raise self._error(response, body, path)
+
+    def _error(self, response: requests.Response, body: dict[str, Any], path: str) -> GatewayError:
+        status = response.status_code
+        detail = body.get("error")
+        detail = detail if isinstance(detail, str) and detail else "unexpected response"
+        message = self._safe(f"dhan-gateway returned {status} for /{path}: {detail}")
+
+        if status == 401:
+            return AuthenticationError(self._safe(f"dhan-gateway rejected the API key (401). Check {API_KEY_ENV}."),
+                                       status)
+        if status == 400:
+            return BadRequestError(message, status)
+        if status == 404:
+            return NotFoundError(message, status)
+        if status == 429:
+            return RateLimitedError(message, status, retry_after=_retry_after(response))
+        if status == 503 and "token" in detail.lower():
+            return NoTokenError(message, status)
+        if status >= 500 or 300 <= status < 400 or status == 200:
+            return GatewayUnavailableError(message, status)
+        return GatewayError(message, status)
+
+    def _safe(self, message: str) -> str:
+        return message.replace(self._api_key, "***")
