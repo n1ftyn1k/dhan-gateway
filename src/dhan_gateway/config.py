@@ -106,6 +106,10 @@ class Config:
     CACHE_EXPIRY_TTL = int(os.getenv('CACHE_EXPIRY_TTL', 3600))
     CACHE_UNDERLYING_PRICE_TTL = int(os.getenv('CACHE_UNDERLYING_PRICE_TTL', 10))
 
+    # Instrument master (Dhan's detailed scrip master CSV; public, no token needed)
+    INSTRUMENTS_URL = os.getenv('INSTRUMENTS_URL') or 'https://images.dhan.co/api-data/api-scrip-master-detailed.csv'
+    INSTRUMENTS_REFRESH = _bool('INSTRUMENTS_REFRESH', 'true')
+
     # Upstream rate limits per Dhan API category (https://docs.dhanhq.co/api/v2/, "Rate Limits").
     # 0 turns a limit off. Dhan allows one option-chain request per 3 s, measured on arrival;
     # the default leaves 0.1 s of headroom for network jitter.

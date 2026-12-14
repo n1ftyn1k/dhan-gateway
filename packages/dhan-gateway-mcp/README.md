@@ -2,7 +2,7 @@
 
 <!-- mcp-name: io.github.n1ftyn1k/dhan-gateway -->
 
-A [Model Context Protocol](https://modelcontextprotocol.io) server for [dhan-gateway](https://github.com/n1ftyn1k/dhan-gateway), the self-hosted gateway for the DhanHQ v2 API. It gives Claude and other MCP clients read-only access to NSE/BSE index option chains with Greeks, strike-by-delta, expiries, spot prices and OHLC candles for NIFTY, BANKNIFTY, FINNIFTY and SENSEX.
+A [Model Context Protocol](https://modelcontextprotocol.io) server for [dhan-gateway](https://github.com/n1ftyn1k/dhan-gateway), the self-hosted gateway for the DhanHQ v2 API. It gives Claude and other MCP clients read-only access to NSE/BSE index and stock option chains with Greeks, strike-by-delta, expiries, spot prices and OHLC candles for any index or F&O stock in Dhan's instrument master (NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, SENSEX, BANKEX, RELIANCE, ...).
 
 This package only installs the `dhan-gateway-mcp` command. The code lives in `dhan-gateway`, which it depends on at the same version.
 

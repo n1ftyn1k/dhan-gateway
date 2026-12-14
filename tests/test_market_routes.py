@@ -86,8 +86,8 @@ class TestErrors:
             assert resp.status_code == 503
             assert "token" in resp.get_json()["error"].lower()
 
-    def test_unsupported_symbol_is_400(self, client, auth_headers, upstream):
-        assert client.get("/api/v1/option-chain/DOGE", headers=auth_headers).status_code == 400
+    def test_unknown_symbol_is_404(self, client, auth_headers, upstream):
+        assert client.get("/api/v1/option-chain/DOGE", headers=auth_headers).status_code == 404
         assert upstream.calls == []
 
 

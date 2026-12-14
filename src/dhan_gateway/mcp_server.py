@@ -30,7 +30,11 @@ DEFAULT_TIMEOUT = 30.0
 # The pattern keeps path separators out of the request URL
 Symbol = Annotated[str, Field(
     pattern=r'^[A-Za-z0-9]+$',
-    description="Index symbol: NIFTY, BANKNIFTY, FINNIFTY or SENSEX (case-insensitive)",
+    description=(
+        "Underlying symbol, case-insensitive: any index or F&O stock in Dhan's instrument master, e.g. NIFTY, "
+        "BANKNIFTY, FINNIFTY, MIDCPNIFTY, SENSEX, BANKEX, RELIANCE, HDFCBANK. Letters and digits only: leave "
+        "out spaces and hyphens (BAJAJAUTO, INDIAVIX). The gateway's /api/v1/symbols endpoint lists them all."
+    ),
 )]
 IntradayInterval = Literal['1', '5', '15', '25', '60']
 
@@ -40,9 +44,11 @@ mcp = MCPServer(
     'dhan-gateway',
     version=__version__,
     instructions=(
-        "Read-only Indian index market data from the DhanHQ broker API, served through a self-hosted "
-        "dhan-gateway: option chains with greeks, expiry dates, spot prices and OHLC candles for NIFTY, "
-        "BANKNIFTY, FINNIFTY and SENSEX. Dates are YYYY-MM-DD and date ranges include both ends. Data is "
+        "Read-only Indian index and stock market data from the DhanHQ broker API, served through a self-hosted "
+        "dhan-gateway: option chains with greeks, expiry dates, spot prices and OHLC candles for any index "
+        "(NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, SENSEX, BANKEX, ...) or F&O stock (RELIANCE, HDFCBANK, ...) "
+        "in Dhan's instrument master. An unknown symbol returns an error with suggestions. "
+        "Dates are YYYY-MM-DD and date ranges include both ends. Data is "
         "cached by the gateway (option chains for about a minute) and is not tick-by-tick. "
         "No tool places orders or changes anything."
     ),

@@ -88,7 +88,7 @@ Add `--scope user` to make it available in every project. Check it with `claude 
 
 ## Tools
 
-Symbols are `NIFTY`, `BANKNIFTY`, `FINNIFTY` and `SENSEX`. Dates are `YYYY-MM-DD` and both ends of a range are inclusive. Each tool returns the `data` object of the matching gateway response.
+Symbols are any index or F&O stock in Dhan's instrument master (`NIFTY`, `BANKNIFTY`, `FINNIFTY`, `MIDCPNIFTY`, `SENSEX`, `BANKEX`, `RELIANCE`, `HDFCBANK`, ...; the gateway's `GET /api/v1/symbols` lists them). The tools accept letters and digits only: leave out spaces and hyphens (`BAJAJAUTO`, `INDIAVIX`); symbols with `&` (`M&M`) are not reachable through the tools yet. Dates are `YYYY-MM-DD` and both ends of a range are inclusive. Each tool returns the `data` object of the matching gateway response.
 
 | Tool | Parameters | Gateway endpoint |
 | --- | --- | --- |
@@ -121,7 +121,7 @@ Gateway failures come back as tool errors the assistant can read and act on:
 | 503 mentioning the token | The gateway has no valid DhanHQ token: renew it (`dhan-token renew` or `/auth/manual`) |
 | any other 503 | The gateway is unavailable: retry shortly |
 | 3xx | A redirect, which is never followed: `DHAN_GATEWAY_URL` is probably wrong or points at a proxy that wants its own login |
-| 400, 404, 5xx | The status and the gateway's message, e.g. `Unsupported symbol: ...` or `DhanHQ API request failed` |
+| 400, 404, 5xx | The status and the gateway's message, e.g. `Unknown symbol: RELIANCEE. Did you mean: RELIANCE? ...` or `DhanHQ API request failed` |
 | no response | `Could not reach dhan-gateway`, with the error type only |
 
 Error messages never contain the API key, the request URL or a redirect target.

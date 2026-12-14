@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 from apscheduler.schedulers.background import BackgroundScheduler
 
 from dhan_gateway.config import get_config
+from dhan_gateway.instruments import instrument_master
 from dhan_gateway.notifier import (
     send_renewal_failure,
     send_renewal_success,
@@ -135,6 +136,11 @@ def start_scheduler() -> BackgroundScheduler:
             name='Daily token reminder'
         )
         logger.info(f"Scheduled daily token reminder at {hour:02d}:{minute:02d} {config.TIMEZONE}")
+
+    # Load the instrument list in the scheduler thread, so neither startup nor the
+    # first request waits for the download. Later days refresh on first use.
+    scheduler.add_job(func=instrument_master.ensure_current, id='instruments_warmup_job',
+                      name='Load the instrument list')
 
     scheduler.start()
     logger.info(f"Background scheduler started (auto-renewal: "

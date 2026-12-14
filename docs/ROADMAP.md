@@ -9,7 +9,6 @@ Done since v0.1: the **MCP server** (`dhan-gateway-mcp`, read-only tools for AI 
 - **Storage plugins.** A small interface for the token store so it can live somewhere other than SQL (an encrypted file, a secrets manager), and optional encryption at rest for the stored token.
 - **OpenAPI spec.** A generated OpenAPI 3 document and Swagger UI at `/docs`, so clients can be generated and the endpoint table stops being hand-maintained.
 - **Prometheus metrics.** `/metrics` is JSON today. Add a Prometheus text endpoint: upstream calls, cache hit ratio, rate-limiter wait time, token seconds-to-expiry, renewal outcomes.
-- **Instrument-master symbol resolution.** Replace the hard-coded four-index map with Dhan's instrument master (scrip master CSV), downloaded and cached daily, so any index, stock or F&O underlying resolves by symbol.
 - **Websocket relay.** One upstream Dhan market-feed connection fanned out to many local websocket/SSE clients.
 - **Multi-account.** Several Dhan accounts in one gateway, each with its own credentials, token, limiter and API key scope.
 
@@ -23,11 +22,6 @@ Each item below is self-contained and can be turned into a GitHub issue as writt
 
 `src/dhan_gateway/notifier.py` defines a 1-method `Notifier` interface with SMTP, webhook and Telegram implementations. Add a Slack and/or Discord notifier, Markdown formatting for Telegram, or implicit-TLS SMTP (port 465).
 Follow the existing pattern: config in `config.py`, entry in `.env.example`, a test with a mocked transport in `tests/test_notifier.py`. Never log URLs or tokens.
-
-### MIDCPNIFTY and BANKEX symbols
-
-Supported symbols are a hard-coded map in `dhanhq_client.py` (`security_mappings`) plus `SUPPORTED_SYMBOLS` in `routes/_common.py`. Add MIDCPNIFTY and BANKEX with the correct security IDs and segments from Dhan's instrument master.
-Bonus: derive the route list from the client map so there is one source of truth. Include a mapping test.
 
 ### Example clients: curl, Node, n8n, Google Sheets
 

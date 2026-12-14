@@ -14,6 +14,7 @@ import requests
 
 from dhan_gateway.config import get_config
 from dhan_gateway.database import log_api_request
+from dhan_gateway.instruments import instrument_master
 from dhan_gateway.ratelimit import DailyLimitExceeded, RateLimiter, bucket_for
 from dhan_gateway.ratelimit import limiters as _shared_limiters
 from dhan_gateway.token_manager import token_manager
@@ -86,14 +87,6 @@ class DhanHQClient:
         self.base_url = config.DHANHQ_BASE_URL
         self.client_id = config.DHANHQ_CLIENT_ID
         self._limiters = limiters if limiters is not None else _shared_limiters
-
-        # Security ID mappings for major indices
-        self.security_mappings = {
-            "NIFTY": {"security_id": "13", "segment": "IDX_I", "instrument": "INDEX"},
-            "BANKNIFTY": {"security_id": "25", "segment": "IDX_I", "instrument": "INDEX"},
-            "SENSEX": {"security_id": "51", "segment": "IDX_I", "instrument": "INDEX"},
-            "FINNIFTY": {"security_id": "27", "segment": "IDX_I", "instrument": "INDEX"}
-        }
 
     def _wait_for_rate_limit(self, endpoint: str, data: Optional[Dict[str, Any]] = None):
         """Wait on the limiter of the endpoint's bucket (serialised across request threads)."""
@@ -213,15 +206,12 @@ class DhanHQClient:
         Get security ID, segment, and instrument type for a given symbol.
 
         Args:
-            symbol: Trading symbol (e.g., "NIFTY", "BANKNIFTY")
+            symbol: Underlying symbol (e.g., "NIFTY", "BANKNIFTY", "RELIANCE")
 
         Returns:
             Tuple of (security_id, segment, instrument) or None if not found
         """
-        mapping = self.security_mappings.get(symbol.upper())
-        if mapping:
-            return mapping["security_id"], mapping["segment"], mapping["instrument"]
-        return None
+        return instrument_master.resolve(symbol)
 
     def get_expiry_list(self, symbol: str) -> List[str]:
         """

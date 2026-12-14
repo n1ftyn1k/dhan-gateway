@@ -5,7 +5,7 @@
 [![PyPI](https://img.shields.io/pypi/v/dhan-gateway)](https://pypi.org/project/dhan-gateway/)
 [![Python versions](https://img.shields.io/pypi/pyversions/dhan-gateway)](https://pypi.org/project/dhan-gateway/)
 
-**A self-hosted REST gateway for the DhanHQ v2 API, built for Indian options traders: NSE/BSE index option chains with Greeks (NIFTY, BANKNIFTY, FINNIFTY, SENSEX), strike-by-delta, expiry dates and OHLC candles. One small service owns your Dhan access token, renews it every day via TOTP, and caches and rate-limits market data for all your bots, scripts and dashboards.**
+**A self-hosted REST gateway for the DhanHQ v2 API, built for Indian options traders: NSE/BSE index and stock option chains with Greeks (NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, SENSEX, BANKEX, RELIANCE and every other F&O stock), strike-by-delta, expiry dates and OHLC candles. One small service owns your Dhan access token, renews it every day via TOTP, and caches and rate-limits market data for all your bots, scripts and dashboards.**
 
 > Unofficial. Not affiliated with or endorsed by Dhan / Raise Securities. Not financial advice. Use at your own risk; you are responsible for compliance with Dhan's terms and SEBI rules.
 
@@ -56,6 +56,10 @@ export KEY=<your GATEWAY_API_KEY>
 curl http://127.0.0.1:5003/health
 curl -H "X-API-Key: $KEY" http://127.0.0.1:5003/api/v1/auth/status
 curl -H "X-API-Key: $KEY" http://127.0.0.1:5003/api/v1/option-chain/NIFTY
+# Stocks work the same way: any F&O stock in Dhan's instrument master
+curl -H "X-API-Key: $KEY" http://127.0.0.1:5003/api/v1/option-chain/RELIANCE
+# Which symbols are there?
+curl -H "X-API-Key: $KEY" "http://127.0.0.1:5003/api/v1/symbols?q=HDFC&type=stock"
 # 30-delta call for an expiry (delta is a decimal: 0.3, not 30)
 curl -H "X-API-Key: $KEY" http://127.0.0.1:5003/api/v1/strike-by-delta/NIFTY/2026-12-29/0.3/CE
 # Daily candles, both dates inclusive
@@ -85,7 +89,7 @@ The server refuses to start if `GATEWAY_API_KEY` is missing or shorter than 32 c
 
 ## Endpoints
 
-Supported symbols in v0.1: `NIFTY`, `BANKNIFTY`, `FINNIFTY`, `SENSEX`. Responses are JSON: `{"success": true, "data": ..., "cache_hit": bool, "timestamp": ...}`.
+`{symbol}` is any index or F&O stock in Dhan's instrument master: `NIFTY`, `BANKNIFTY`, `FINNIFTY`, `MIDCPNIFTY`, `SENSEX`, `BANKEX`, `RELIANCE`, `HDFCBANK`, ... See [Symbols](#symbols). Responses are JSON: `{"success": true, "data": ..., "cache_hit": bool, "timestamp": ...}`.
 
 | Method | Path | Description |
 | --- | --- | --- |
@@ -94,6 +98,7 @@ Supported symbols in v0.1: `NIFTY`, `BANKNIFTY`, `FINNIFTY`, `SENSEX`. Responses
 | GET | `/api/v1/expiry-dates/{symbol}` | Available expiries |
 | GET | `/api/v1/underlying-price/{symbol}` | Spot price of the underlying, read from the cached chain (up to `CACHE_OPTION_CHAIN_TTL` old) |
 | GET | `/api/v1/strike-by-delta/{symbol}/{expiry}/{delta}/{CE\|PE}` | Strike closest to a delta. Delta is a decimal, `0 < delta ≤ 1`: `0.3` means "30 delta" (`30` is rejected). The sign is ignored. |
+| GET | `/api/v1/symbols?q=&type=&limit=` | Search the symbols the routes above and below accept. `q` is a prefix of the symbol or name, `type` is `index` or `stock`, `limit` is 1 to 50 (default 50). |
 | GET | `/api/v1/ohlc/daily/{symbol}?from_date=&to_date=` | Daily candles. Defaults: last 30 days. |
 | GET | `/api/v1/ohlc/intraday/{symbol}?interval=&from_date=&to_date=` | Intraday candles (`interval` = 1, 5, 15, 25 or 60 minutes). Default: today. Max 90 days per request. |
 | GET | `/api/v1/ohlc/historical/{symbol}/{from_date}/{to_date}?interval=` | Candles for a date range (`interval` = `daily` or minutes) |
@@ -115,7 +120,33 @@ Supported symbols in v0.1: `NIFTY`, `BANKNIFTY`, `FINNIFTY`, `SENSEX`. Responses
 
 Dates are `YYYY-MM-DD` and **both ends of a range are inclusive**: `from_date=2026-12-01&to_date=2026-12-10` returns candles for the 1st through the 10th. (Dhan's own daily API excludes the end date; the gateway adjusts for that.) Ranges that include today are cached for `CACHE_OPTION_CHAIN_TTL` seconds, closed ranges for `CACHE_OHLC_TTL`.
 
-Errors are `{"success": false, "error": "..."}` with status 400 (bad input), 401 (missing/wrong gateway key), 404, 429 (Dhan's daily data-API cap is used up; `Retry-After` gives the seconds until it resets), 503 (the gateway has no valid Dhan token) or 500 (upstream or internal failure).
+### Symbols
+
+Symbols are resolved through Dhan's [instrument list](https://docs.dhanhq.co/api/v2/instruments) (the detailed scrip master CSV, about 38 MB, public). The gateway downloads it at most once per day (in `TIMEZONE`), on startup or on the first request of the day, keeps only the indices and the stocks that have options (about 400 rows) and caches that as `instruments-YYYY-MM-DD.json` next to the SQLite database (`./data/`). Requests never wait for a refresh once a list is loaded: they keep using the previous one until the new one is in. If a download fails, the previous list stays in use and the download is retried 15 minutes later. `as_of` in `/symbols` is the day Dhan last published the file (its `Last-Modified` header); a file older than today is used, and checked once more three hours later. With no download and no cached list, `NIFTY`, `BANKNIFTY`, `FINNIFTY` and `SENSEX` still work, exactly as in v0.1.
+
+- **Indices** resolve to Dhan's index ID in segment `IDX_I` (`NIFTY` → 13, `BANKEX` → 69). Every index in the list works for candles; `has_options` in `/symbols` tells you which ones have an option chain. Option routes answer 400 for the others.
+- **F&O stocks** resolve to the NSE equity (`RELIANCE` → 2885 in `NSE_EQ`), which is both the underlying of the option chain and the instrument for candles.
+- Lookups ignore case, spaces, hyphens and underscores, and accept Dhan's display names for indices: `nifty`, `Nifty 50`, `NIFTY BANK` and `bajaj_auto` all work. Responses always carry Dhan's symbol (`NIFTY`, `BANKNIFTY`, `BAJAJ-AUTO`). URL-encode symbols with special characters: `M%26M`, `INDIA%20VIX`.
+- An unknown symbol is a 404 with suggestions: `Unknown symbol: RELIANCEE. Did you mean: RELIANCE? Search with GET /api/v1/symbols?q=`.
+
+```bash
+curl -H "X-API-Key: $KEY" "http://127.0.0.1:5003/api/v1/symbols?q=bank&type=index"
+```
+
+```json
+{"success": true, "cache_hit": false, "timestamp": 1797230000.0, "data": {
+  "count": 2, "source": "instrument-master", "as_of": "2026-12-14",
+  "symbols": [
+    {"symbol": "BANKEX", "name": "BSE BANKEX", "type": "index", "exchange": "BSE",
+     "security_id": "69", "segment": "IDX_I", "instrument": "INDEX", "has_options": true},
+    {"symbol": "BANKNIFTY", "name": "Nifty Bank", "type": "index", "exchange": "NSE",
+     "security_id": "25", "segment": "IDX_I", "instrument": "INDEX", "has_options": true}
+  ]}}
+```
+
+`source` is `fallback` when the gateway is running on the four built-in indices.
+
+Errors are `{"success": false, "error": "..."}` with status 400 (bad input), 401 (missing/wrong gateway key), 404 (unknown symbol or route), 429 (Dhan's daily data-API cap is used up; `Retry-After` gives the seconds until it resets), 503 (the gateway has no valid Dhan token) or 500 (upstream or internal failure).
 
 ## The `dhan-token` CLI
 
@@ -176,6 +207,8 @@ All configuration is environment variables; `.env` in the working directory is l
 | `RATE_LIMIT_QUOTE_PER_SECOND` | `1` | Market-quote calls per second |
 | `RATE_LIMIT_OTHER_PER_SECOND` | `20` | Any other Dhan call (e.g. token validation via the profile API) |
 | `RATE_LIMIT_SECONDS` | unset | Deprecated alias of `RATE_LIMIT_OPTION_CHAIN_SECONDS` (logs a warning) |
+| `INSTRUMENTS_REFRESH` | `true` | Download Dhan's instrument list once a day. `false` = never download: use a cached list if there is one, else the four built-in indices |
+| `INSTRUMENTS_URL` | `https://images.dhan.co/api-data/api-scrip-master-detailed.csv` | Where the instrument list comes from (must be Dhan's *detailed* CSV format) |
 | `DHANHQ_BASE_URL` | `https://api.dhan.co/v2` | Dhan API base URL (e.g. Dhan's sandbox) |
 | `SERVICE_HOST` / `SERVICE_PORT` | `127.0.0.1` / `5003` | Bind address when running `dhan-gateway` directly. Ignored under docker compose, which pins `0.0.0.0:5003` inside the container. |
 | `GATEWAY_HOST_PORT` | `5003` | docker compose only: host port published on `127.0.0.1` |
@@ -218,7 +251,8 @@ This service holds credentials that can generate a trading session for your acco
 - **Token expiry source.** Expiry is read from the token's JWT `exp` claim. If that is ever unreadable the gateway falls back to Dhan's `expiryTime` field, which carries no UTC offset; it is interpreted as Indian time, which is inferred from Dhan's examples and not confirmed by their documentation.
 - **Rate-limit state is in memory.** The `RATE_LIMIT_*` settings default to Dhan's documented limits, with 0.1 s of headroom on the option-chain interval (`0` turns one off), and are enforced per process: the daily data-API count restarts from zero when the gateway restarts, and calls made to Dhan outside the gateway are not counted. Dhan does not document when its daily count resets; the gateway assumes midnight in `TIMEZONE`. The option-chain interval applies to the whole bucket (chains and expiry lists for all symbols), which is stricter than Dhan requires.
 - **Underlying price freshness.** `/underlying-price` is taken from the cached option chain, so it can lag by up to `CACHE_OPTION_CHAIN_TTL`.
-- **Four indices only**, read-only market data, token stored unencrypted (see above).
+- **Symbols.** Indices and F&O stocks only: no commodities (MCX), currencies, or stocks without options. Stocks resolve to their NSE listing. On a first start with no cached list, requests wait up to 15 seconds for the download and then use the four built-in indices until it finishes.
+- Read-only market data, token stored unencrypted (see above).
 
 ## Roadmap
 

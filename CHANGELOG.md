@@ -14,12 +14,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Per-endpoint upstream rate limits matching Dhan's documented categories: option chain (1 request per 3 s plus 10 unique underlyings per 8 s), data APIs (5 per second, 100,000 per day), market quote (1 per second) and everything else (20 per second). Configured with the new `RATE_LIMIT_*` settings. (#6)
 - HTTP 429 with an explanatory message and a `Retry-After` header when the daily data-API cap is used up; the count resets at midnight in `TIMEZONE`.
 - `rate_limits` section in `/metrics`: requests, waits, total wait time and rejections per bucket.
+- Symbol resolution through Dhan's instrument master: every route that takes a `{symbol}` now accepts any index (MIDCPNIFTY, BANKEX, ...) or F&O stock (RELIANCE, HDFCBANK, ...), case-insensitively and with Dhan's display names as aliases (`Nifty 50`). The list is downloaded once a day, reduced to about 400 underlyings and cached in the data directory; without it the four v0.1 indices keep working.
+- `GET /api/v1/symbols?q=&type=index|stock&limit=`: search the supported underlyings with their security ID and segment.
+- OHLC routes serve equity candles for F&O stocks.
+- `INSTRUMENTS_URL` and `INSTRUMENTS_REFRESH` settings.
 
 ### Changed
 
 - OHLC calls no longer wait for the option-chain interval; each Dhan API category has its own limiter.
 - `RATE_LIMIT_SECONDS=0` no longer turns all upstream rate limiting off: it only affects the option-chain interval. Set the per-bucket `RATE_LIMIT_*` settings to `0` to turn the data, quote and other limits off.
 - The server refuses to start when a `RATE_LIMIT_*` setting is not a valid non-negative number.
+- An unknown symbol is now a 404 with suggestions (was a 400 `Unsupported symbol`).
+- Option routes return 400 for an index that has no listed options.
+- Responses carry Dhan's canonical symbol when the request used an alias or another spelling.
 
 ### Deprecated
 

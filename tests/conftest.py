@@ -27,6 +27,7 @@ os.environ.update({
     "RATE_LIMIT_OPTION_CHAIN_SECONDS": "0",
     "RATE_LIMIT_DATA_PER_SECOND": "0",
     "RATE_LIMIT_OTHER_PER_SECOND": "0",
+    "INSTRUMENTS_REFRESH": "false",
 })
 
 
