@@ -1,0 +1,41 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.n1ftyn1k/dhan-gateway",
+  "title": "dhan-gateway",
+  "description": "Read-only DhanHQ option chains, greeks, expiries and OHLC via a self-hosted dhan-gateway.",
+  "version": "0.1.0",
+  "repository": {
+    "url": "https://github.com/n1ftyn1k/dhan-gateway",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "dhan-gateway-mcp",
+      "version": "0.1.0",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "DHAN_GATEWAY_API_KEY",
+          "description": "The GATEWAY_API_KEY of your running dhan-gateway",
+          "isRequired": true,
+          "isSecret": true
+        },
+        {
+          "name": "DHAN_GATEWAY_URL",
+          "description": "Base URL of your running dhan-gateway",
+          "default": "http://127.0.0.1:5003"
+        },
+        {
+          "name": "DHAN_GATEWAY_TIMEOUT",
+          "description": "Seconds to wait for the gateway",
+          "format": "number",
+          "default": "30"
+        }
+      ]
+    }
+  ]
+}

@@ -22,7 +22,7 @@ dhan-gateway solves this by putting one process in front of the API:
 
 - It is the **only** thing that holds the access token. It generates a fresh one daily with Dhan's official `generateAccessToken` API (client ID + PIN + TOTP), retries on failure, catches up after downtime, and notifies you (SMTP, webhook or Telegram) if renewal fails.
 - Your trading bots, n8n workflows, Google Sheets scripts and Node services call the gateway over plain HTTP with one static API key. None of them ever see a Dhan credential.
-- Responses are cached (Redis, or in-process with zero setup), concurrent requests for the same uncached chain share a single upstream call, and all upstream calls are serialised behind a rate limiter. Ten clients polling the NIFTY option chain cost one upstream request per cache period (60 s by default).
+- Responses are cached (Redis, or in-process with zero setup), concurrent requests for the same uncached chain share a single upstream call, and every upstream call waits on a rate limiter for its Dhan API category (option chain, data, quote), so candles are not held back by the option-chain interval. Ten clients polling the NIFTY option chain cost one upstream request per cache period (60 s by default).
 
 ## When NOT to use it
 
@@ -146,7 +146,7 @@ curl -H "X-API-Key: $KEY" "http://127.0.0.1:5003/api/v1/symbols?q=bank&type=inde
 
 `source` is `fallback` when the gateway is running on the four built-in indices.
 
-Errors are `{"success": false, "error": "..."}` with status 400 (bad input), 401 (missing/wrong gateway key), 404 (unknown symbol or route), 503 (the gateway has no valid Dhan token) or 500 (upstream or internal failure).
+Errors are `{"success": false, "error": "..."}` with status 400 (bad input), 401 (missing/wrong gateway key), 404 (unknown symbol or route), 429 (Dhan's daily data-API cap is used up; `Retry-After` gives the seconds until it resets), 503 (the gateway has no valid Dhan token) or 500 (upstream or internal failure).
 
 ## The `dhan-token` CLI
 
@@ -164,6 +164,18 @@ curl -H "access-token: $(dhan-token get)" https://api.dhan.co/v2/profile
 ```
 
 `renew` invalidates the previous token on Dhan's side (one active token per account), and Dhan allows one generation every 2 minutes. There is intentionally no command or endpoint that prints a TOTP code.
+
+## Use with Claude / MCP clients
+
+`dhan-gateway-mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server that exposes the gateway's read endpoints (option chain, strike-by-delta, expiries, underlying price, OHLC, token status) as read-only tools for Claude Desktop, Claude Code and other MCP clients. It is a separate, thin process that calls a running gateway over HTTP with the API key, so assistants share the same token, cache and rate limiter.
+
+```bash
+claude mcp add dhan-gateway -e DHAN_GATEWAY_API_KEY=<your GATEWAY_API_KEY> -- uvx dhan-gateway-mcp
+```
+
+`uvx dhan-gateway-mcp` runs the companion package [`dhan-gateway-mcp`](packages/dhan-gateway-mcp) (`pip install dhan-gateway-mcp` also works). In an environment that already has `dhan-gateway`, `pip install "dhan-gateway[mcp]"` and `python -m dhan_gateway.mcp_server` do the same.
+
+Setup for Claude Desktop, the tool reference and security notes: [docs/mcp.md](docs/mcp.md).
 
 ## Configuration
 
@@ -188,7 +200,13 @@ All configuration is environment variables; `.env` in the working directory is l
 | `CACHE_OHLC_TTL` | `86400` | Seconds |
 | `CACHE_EXPIRY_TTL` | `3600` | Seconds |
 | `CACHE_UNDERLYING_PRICE_TTL` | `10` | Seconds |
-| `RATE_LIMIT_SECONDS` | `3.1` | Minimum gap between upstream Dhan calls |
+| `RATE_LIMIT_OPTION_CHAIN_SECONDS` | `3.1` | Seconds between option-chain / expiry-list calls to Dhan. Dhan's limit is 3 s; the default adds 0.1 s of headroom for network jitter |
+| `RATE_LIMIT_OPTION_CHAIN_SCRIPS` / `RATE_LIMIT_OPTION_CHAIN_SCRIPS_WINDOW` | `10` / `8` | Option chain: unique underlyings allowed per window (seconds) |
+| `RATE_LIMIT_DATA_PER_SECOND` | `5` | Candle (data API) calls to Dhan per second (whole number, like the other per-second and per-day limits) |
+| `RATE_LIMIT_DATA_PER_DAY` | `100000` | Candle calls per day; beyond it the gateway answers 429 until midnight in `TIMEZONE` |
+| `RATE_LIMIT_QUOTE_PER_SECOND` | `1` | Market-quote calls per second |
+| `RATE_LIMIT_OTHER_PER_SECOND` | `20` | Any other Dhan call (e.g. token validation via the profile API) |
+| `RATE_LIMIT_SECONDS` | unset | Deprecated alias of `RATE_LIMIT_OPTION_CHAIN_SECONDS` (logs a warning) |
 | `INSTRUMENTS_REFRESH` | `true` | Download Dhan's instrument list once a day. `false` = never download: use a cached list if there is one, else the four built-in indices |
 | `INSTRUMENTS_URL` | `https://images.dhan.co/api-data/api-scrip-master-detailed.csv` | Where the instrument list comes from (must be Dhan's *detailed* CSV format) |
 | `DHANHQ_BASE_URL` | `https://api.dhan.co/v2` | Dhan API base URL (e.g. Dhan's sandbox) |
@@ -231,14 +249,14 @@ This service holds credentials that can generate a trading session for your acco
 - **Single account, single key.** One Dhan account per gateway and one shared API key for all clients; no per-client keys, scopes or audit trail.
 - **Single process.** No horizontal scaling; the in-process cache and rate limiter are per process.
 - **Token expiry source.** Expiry is read from the token's JWT `exp` claim. If that is ever unreadable the gateway falls back to Dhan's `expiryTime` field, which carries no UTC offset; it is interpreted as Indian time, which is inferred from Dhan's examples and not confirmed by their documentation.
-- **One global rate limit.** Every upstream call waits `RATE_LIMIT_SECONDS` after the previous one, including OHLC calls that Dhan would allow faster. Dhan's "10 unique scrips per 8 seconds" option-chain rule is not modelled separately.
+- **Rate-limit state is in memory.** The `RATE_LIMIT_*` settings default to Dhan's documented limits, with 0.1 s of headroom on the option-chain interval (`0` turns one off), and are enforced per process: the daily data-API count restarts from zero when the gateway restarts, and calls made to Dhan outside the gateway are not counted. Dhan does not document when its daily count resets; the gateway assumes midnight in `TIMEZONE`. The option-chain interval applies to the whole bucket (chains and expiry lists for all symbols), which is stricter than Dhan requires.
 - **Underlying price freshness.** `/underlying-price` is taken from the cached option chain, so it can lag by up to `CACHE_OPTION_CHAIN_TTL`.
 - **Symbols.** Indices and F&O stocks only: no commodities (MCX), currencies, or stocks without options. Stocks resolve to their NSE listing. On a first start with no cached list, requests wait up to 15 seconds for the download and then use the four built-in indices until it finishes.
 - Read-only market data, token stored unencrypted (see above).
 
 ## Roadmap
 
-v0.2 candidates: MCP server, storage plugins, OpenAPI spec, Prometheus metrics, instrument-master symbol resolution, the 10-scrips/8s option-chain limiter, websocket relay, multi-account. Details and good first issues: [docs/ROADMAP.md](docs/ROADMAP.md).
+v0.2 candidates: storage plugins, OpenAPI spec, Prometheus metrics, instrument-master symbol resolution, websocket relay, multi-account. Details and good first issues: [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Contributing
 

@@ -225,7 +225,7 @@ class TestClientRetries:
         monkeypatch.setattr(dc, "log_api_request", lambda **kwargs: True)
         waits = []
         instance = dc.DhanHQClient()
-        monkeypatch.setattr(instance, "_wait_for_rate_limit", lambda: waits.append(1))
+        monkeypatch.setattr(instance, "_wait_for_rate_limit", lambda endpoint, data=None: waits.append(1))
         return instance, waits
 
     def test_every_retry_goes_through_the_rate_limiter(self, client_with_token, monkeypatch):
