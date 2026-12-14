@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - An unknown symbol is now a 404 with suggestions (was a 400 `Unsupported symbol`).
+- Option routes return 400 for an index that has no listed options.
 - Responses carry Dhan's canonical symbol when the request used an alias or another spelling.
 
 ## [0.1.0] - 2026-12-14

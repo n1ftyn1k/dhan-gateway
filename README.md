@@ -122,9 +122,9 @@ Dates are `YYYY-MM-DD` and **both ends of a range are inclusive**: `from_date=20
 
 ### Symbols
 
-Symbols are resolved through Dhan's [instrument list](https://docs.dhanhq.co/api/v2/instruments) (the detailed scrip master CSV, about 38 MB, public). The gateway downloads it at most once per day (in `TIMEZONE`), on startup or on the first request of the day, keeps only the indices and the stocks that have options (about 400 rows) and caches that as `instruments-YYYY-MM-DD.json` next to the SQLite database (`./data/`). If a download fails, the previous list stays in use and the download is retried 15 minutes later. With no download and no cached list, `NIFTY`, `BANKNIFTY`, `FINNIFTY` and `SENSEX` still work, exactly as in v0.1.
+Symbols are resolved through Dhan's [instrument list](https://docs.dhanhq.co/api/v2/instruments) (the detailed scrip master CSV, about 38 MB, public). The gateway downloads it at most once per day (in `TIMEZONE`), on startup or on the first request of the day, keeps only the indices and the stocks that have options (about 400 rows) and caches that as `instruments-YYYY-MM-DD.json` next to the SQLite database (`./data/`). Requests never wait for a refresh once a list is loaded: they keep using the previous one until the new one is in. If a download fails, the previous list stays in use and the download is retried 15 minutes later. `as_of` in `/symbols` is the day Dhan last published the file (its `Last-Modified` header); a file older than today is used, and checked once more three hours later. With no download and no cached list, `NIFTY`, `BANKNIFTY`, `FINNIFTY` and `SENSEX` still work, exactly as in v0.1.
 
-- **Indices** resolve to Dhan's index ID in segment `IDX_I` (`NIFTY` → 13, `BANKEX` → 69). Every index in the list works for candles; `has_options` in `/symbols` tells you which ones have an option chain.
+- **Indices** resolve to Dhan's index ID in segment `IDX_I` (`NIFTY` → 13, `BANKEX` → 69). Every index in the list works for candles; `has_options` in `/symbols` tells you which ones have an option chain. Option routes answer 400 for the others.
 - **F&O stocks** resolve to the NSE equity (`RELIANCE` → 2885 in `NSE_EQ`), which is both the underlying of the option chain and the instrument for candles.
 - Lookups ignore case, spaces, hyphens and underscores, and accept Dhan's display names for indices: `nifty`, `Nifty 50`, `NIFTY BANK` and `bajaj_auto` all work. Responses always carry Dhan's symbol (`NIFTY`, `BANKNIFTY`, `BAJAJ-AUTO`). URL-encode symbols with special characters: `M%26M`, `INDIA%20VIX`.
 - An unknown symbol is a 404 with suggestions: `Unknown symbol: RELIANCEE. Did you mean: RELIANCE? Search with GET /api/v1/symbols?q=`.
@@ -233,7 +233,7 @@ This service holds credentials that can generate a trading session for your acco
 - **Token expiry source.** Expiry is read from the token's JWT `exp` claim. If that is ever unreadable the gateway falls back to Dhan's `expiryTime` field, which carries no UTC offset; it is interpreted as Indian time, which is inferred from Dhan's examples and not confirmed by their documentation.
 - **One global rate limit.** Every upstream call waits `RATE_LIMIT_SECONDS` after the previous one, including OHLC calls that Dhan would allow faster. Dhan's "10 unique scrips per 8 seconds" option-chain rule is not modelled separately.
 - **Underlying price freshness.** `/underlying-price` is taken from the cached option chain, so it can lag by up to `CACHE_OPTION_CHAIN_TTL`.
-- **Symbols.** Indices and F&O stocks only: no commodities (MCX), currencies, or stocks without options. Stocks resolve to their NSE listing. The first request of a day can wait a few seconds for the instrument list download when the startup load did not already fetch it.
+- **Symbols.** Indices and F&O stocks only: no commodities (MCX), currencies, or stocks without options. Stocks resolve to their NSE listing. On a first start with no cached list, requests wait up to 15 seconds for the download and then use the four built-in indices until it finishes.
 - Read-only market data, token stored unencrypted (see above).
 
 ## Roadmap
