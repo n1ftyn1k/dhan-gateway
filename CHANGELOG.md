@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `GET /api/v1/symbols?q=&type=index|stock&limit=`: search the supported underlyings with their security ID and segment.
 - OHLC routes serve equity candles for F&O stocks.
 - `INSTRUMENTS_URL` and `INSTRUMENTS_REFRESH` settings.
+- `dhan_gateway.client.GatewayClient`: a typed Python client for the read endpoints, included in the core install (no server dependencies), with one exception type per failure mode (`AuthenticationError`, `NoTokenError`, `BadRequestError`, `NotFoundError`, `RateLimitedError`, `GatewayUnavailableError`).
 
 ### Changed
 

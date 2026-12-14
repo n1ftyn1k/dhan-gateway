@@ -177,6 +177,20 @@ claude mcp add dhan-gateway -e DHAN_GATEWAY_API_KEY=<your GATEWAY_API_KEY> -- uv
 
 Setup for Claude Desktop, the tool reference and security notes: [docs/mcp.md](docs/mcp.md).
 
+## Python client
+
+`pip install dhan-gateway` includes a typed client for the read endpoints. It needs only the core install, not the server extra.
+
+```python
+from dhan_gateway.client import GatewayClient
+
+with GatewayClient() as gateway:  # reads DHAN_GATEWAY_URL (default http://127.0.0.1:5003) and DHAN_GATEWAY_API_KEY
+    expiry = gateway.expiry_dates("NIFTY")["expiry_dates"][0]
+    strike = gateway.strike_by_delta("NIFTY", expiry, 0.3, "CE")["strike_price"]
+```
+
+Methods: `option_chain`, `strike_by_delta`, `expiry_dates`, `underlying_price`, `ohlc_daily`, `ohlc_intraday`, `ohlc_historical`, `token_status`, `symbols` and `health`. Each returns the `data` object of the response, except `health()`, which returns the full `/health` body (also when it reports `unhealthy`); dates can be `datetime.date` or `YYYY-MM-DD` strings. Errors are subclasses of `GatewayError`: `BadRequestError` (400), `AuthenticationError` (401), `NotFoundError` (404), `RateLimitedError` (429, with `retry_after` in seconds), `NoTokenError` (503, no valid Dhan token) and `GatewayUnavailableError` (other 5xx, redirects, connection failures). `symbols()` needs a gateway newer than 0.1.0 and raises `NotFoundError` on older ones.
+
 ## Configuration
 
 All configuration is environment variables; `.env` in the working directory is loaded automatically. [`.env.example`](.env.example) documents every option.
