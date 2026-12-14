@@ -2,14 +2,13 @@
 
 v0.1 is deliberately small: token ownership and renewal, option chain / expiry / OHLC endpoints for four indices, caching, one global rate limiter, notifications. This page lists where it goes next. Nothing here is a promise; priorities follow what users ask for. Open an issue before starting anything large.
 
+Done since v0.1: the **MCP server** (`dhan-gateway-mcp`, read-only tools for AI assistants; see [mcp.md](mcp.md)).
+
 ## v0.2 candidates
 
-- **MCP server.** Expose the gateway's read endpoints as Model Context Protocol tools so AI assistants can query option chains and token status through the same key, cache and rate limiter.
 - **Storage plugins.** A small interface for the token store so it can live somewhere other than SQL (an encrypted file, a secrets manager), and optional encryption at rest for the stored token.
 - **OpenAPI spec.** A generated OpenAPI 3 document and Swagger UI at `/docs`, so clients can be generated and the endpoint table stops being hand-maintained.
 - **Prometheus metrics.** `/metrics` is JSON today. Add a Prometheus text endpoint: upstream calls, cache hit ratio, rate-limiter wait time, token seconds-to-expiry, renewal outcomes.
-- **Instrument-master symbol resolution.** Replace the hard-coded four-index map with Dhan's instrument master (scrip master CSV), downloaded and cached daily, so any index, stock or F&O underlying resolves by symbol.
-- **10-scrips / 8-seconds limiter.** Dhan limits the option chain to 1 request per 3 s *and* 10 unique scrips per 8 s. v0.1 enforces only a global gap; add per-endpoint buckets (option chain, data 5/s + 100k/day, quote 1/s) including the unique-scrip window.
 - **Websocket relay.** One upstream Dhan market-feed connection fanned out to many local websocket/SSE clients.
 - **Multi-account.** Several Dhan accounts in one gateway, each with its own credentials, token, limiter and API key scope.
 
@@ -23,11 +22,6 @@ Each item below is self-contained and can be turned into a GitHub issue as writt
 
 `src/dhan_gateway/notifier.py` defines a 1-method `Notifier` interface with SMTP, webhook and Telegram implementations. Add a Slack and/or Discord notifier, Markdown formatting for Telegram, or implicit-TLS SMTP (port 465).
 Follow the existing pattern: config in `config.py`, entry in `.env.example`, a test with a mocked transport in `tests/test_notifier.py`. Never log URLs or tokens.
-
-### MIDCPNIFTY and BANKEX symbols
-
-Supported symbols are a hard-coded map in `dhanhq_client.py` (`security_mappings`) plus `SUPPORTED_SYMBOLS` in `routes/_common.py`. Add MIDCPNIFTY and BANKEX with the correct security IDs and segments from Dhan's instrument master.
-Bonus: derive the route list from the client map so there is one source of truth. Include a mapping test.
 
 ### Example clients: curl, Node, n8n, Google Sheets
 

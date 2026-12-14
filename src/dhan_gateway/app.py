@@ -37,6 +37,7 @@ def create_app(start_scheduler: bool = True):
     from dhan_gateway.routes.health import health_bp
     from dhan_gateway.routes.ohlc import ohlc_bp
     from dhan_gateway.routes.option_chain import option_chain_bp
+    from dhan_gateway.routes.symbols import symbols_bp
     from dhan_gateway.security import require_api_key
     from dhan_gateway.token_manager import token_manager
 
@@ -65,6 +66,7 @@ def create_app(start_scheduler: bool = True):
 
     app.register_blueprint(option_chain_bp)
     app.register_blueprint(ohlc_bp)
+    app.register_blueprint(symbols_bp)
     app.register_blueprint(auth_bp)
     app.register_blueprint(manual_auth_bp)
     app.register_blueprint(health_bp)
@@ -131,7 +133,8 @@ def create_app(start_scheduler: bool = True):
                     'GET /api/v1/option-chain/{symbol}/{expiry}': 'Get option chain for specific expiry',
                     'GET /api/v1/strike-by-delta/{symbol}/{expiry}/{delta}/{option_type}': 'Find strike by delta',
                     'GET /api/v1/expiry-dates/{symbol}': 'Get available expiry dates',
-                    'GET /api/v1/underlying-price/{symbol}': 'Get current underlying price'
+                    'GET /api/v1/underlying-price/{symbol}': 'Get current underlying price',
+                    'GET /api/v1/symbols': 'Search supported underlyings (?q=prefix&type=index|stock)'
                 },
                 'ohlc_data': {
                     'GET /api/v1/ohlc/daily/{symbol}': 'Get daily OHLC data',
@@ -162,7 +165,7 @@ def create_app(start_scheduler: bool = True):
                 'oauth_configured': token_status.get('oauth_configured', False)
             },
             'supported_symbols': ['NIFTY', 'BANKNIFTY', 'SENSEX', 'FINNIFTY'],
-            'rate_limit': f"{config.RATE_LIMIT_SECONDS} seconds between DhanHQ API calls",
+            'rate_limit': "per DhanHQ API category (option chain, data, quote); see README",
             'documentation': 'https://github.com/n1ftyn1k/dhan-gateway#readme'
         }), 200
 

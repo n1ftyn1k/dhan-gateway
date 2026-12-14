@@ -9,11 +9,10 @@ from typing import Any, Callable, Optional, Tuple
 from flask import g, jsonify, request
 
 from dhan_gateway.database import log_api_request
-from dhan_gateway.dhanhq_client import DhanHQError, DhanHQTokenError
+from dhan_gateway.dhanhq_client import DhanHQError, DhanHQRateLimitError, DhanHQTokenError
+from dhan_gateway.instruments import instrument_master
 
 logger = logging.getLogger(__name__)
-
-SUPPORTED_SYMBOLS = ('NIFTY', 'BANKNIFTY', 'SENSEX', 'FINNIFTY')
 
 
 class ApiError(Exception):
@@ -25,11 +24,20 @@ class ApiError(Exception):
         self.status_code = status_code
 
 
-def require_symbol(symbol: str) -> str:
-    """Normalise a symbol or raise a 400."""
-    if symbol.upper() not in SUPPORTED_SYMBOLS:
-        raise ApiError(f"Unsupported symbol: {symbol}")
-    return symbol.upper()
+def require_symbol(symbol: str, options: bool = False) -> str:
+    """Return Dhan's canonical symbol for an index or F&O stock, or raise a 404.
+
+    Args:
+        options: the route needs an option chain; underlyings without listed options are a 400.
+    """
+    instrument = instrument_master.lookup(symbol)
+    if instrument is None:
+        suggestions = instrument_master.suggest(symbol)
+        hint = f" Did you mean: {', '.join(suggestions)}?" if suggestions else ""
+        raise ApiError(f"Unknown symbol: {symbol}.{hint} Search with GET /api/v1/symbols?q=", 404)
+    if options and not instrument.has_options:
+        raise ApiError(f"{instrument.symbol} has no listed options; candles are available under /api/v1/ohlc/")
+    return instrument.symbol
 
 
 def api_endpoint(view: Callable) -> Callable:
@@ -44,6 +52,7 @@ def api_endpoint(view: Callable) -> Callable:
         start_time = time.time()
         g.cache_hit = False
         detail = None
+        headers = {}
         try:
             data = view(**kwargs)
             status, error = 200, None
@@ -51,6 +60,9 @@ def api_endpoint(view: Callable) -> Callable:
             status, error, detail = e.status_code, e.message, e.message
         except DhanHQTokenError as e:
             status, error, detail = 503, "No valid DhanHQ access token. Renew it and retry.", str(e)
+        except DhanHQRateLimitError as e:
+            status, error, detail = 429, str(e), str(e)
+            headers['Retry-After'] = str(e.retry_after)
         except DhanHQError as e:
             status, error, detail = 500, "DhanHQ API request failed", str(e)
             logger.error(f"{request.path}: {detail}")
@@ -73,7 +85,7 @@ def api_endpoint(view: Callable) -> Callable:
             logger.error(f"Failed to log request ({type(e).__name__})")
 
         if error is not None:
-            return jsonify({'success': False, 'error': error, 'timestamp': time.time()}), status
+            return jsonify({'success': False, 'error': error, 'timestamp': time.time()}), status, headers
         return jsonify({'success': True, 'data': data, 'cache_hit': g.cache_hit, 'timestamp': time.time()}), 200
 
     return wrapper

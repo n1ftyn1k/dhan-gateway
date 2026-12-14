@@ -86,8 +86,8 @@ class TestErrors:
             assert resp.status_code == 503
             assert "token" in resp.get_json()["error"].lower()
 
-    def test_unsupported_symbol_is_400(self, client, auth_headers, upstream):
-        assert client.get("/api/v1/option-chain/DOGE", headers=auth_headers).status_code == 400
+    def test_unknown_symbol_is_404(self, client, auth_headers, upstream):
+        assert client.get("/api/v1/option-chain/DOGE", headers=auth_headers).status_code == 404
         assert upstream.calls == []
 
 
@@ -225,7 +225,7 @@ class TestClientRetries:
         monkeypatch.setattr(dc, "log_api_request", lambda **kwargs: True)
         waits = []
         instance = dc.DhanHQClient()
-        monkeypatch.setattr(instance, "_wait_for_rate_limit", lambda: waits.append(1))
+        monkeypatch.setattr(instance, "_wait_for_rate_limit", lambda endpoint, data=None: waits.append(1))
         return instance, waits
 
     def test_every_retry_goes_through_the_rate_limiter(self, client_with_token, monkeypatch):

@@ -30,6 +30,7 @@ from dhan_gateway.database import (
     save_token,
     update_token_renewal,
 )
+from dhan_gateway.ratelimit import bucket_for, limiters
 from dhan_gateway.totp import generate_current_totp
 
 # Setup logging
@@ -175,6 +176,7 @@ class TokenManager:
 
             # Dhan documents the profile API as the token validity check
             url = f"{self.base_url}/profile"
+            limiters[bucket_for("/profile")].acquire()
             start_time = time.time()
 
             response = requests.get(url, headers=headers, timeout=10)

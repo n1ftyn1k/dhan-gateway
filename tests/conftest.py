@@ -23,7 +23,11 @@ os.environ.update({
     "AUTO_RENEWAL_ENABLED": "false",
     "NOTIFY_CHANNELS": "",
     "CORS_ORIGINS": "",
-    "RATE_LIMIT_SECONDS": "0",
+    # Limiters off: tests that exercise them build their own on a fake clock
+    "RATE_LIMIT_OPTION_CHAIN_SECONDS": "0",
+    "RATE_LIMIT_DATA_PER_SECOND": "0",
+    "RATE_LIMIT_OTHER_PER_SECOND": "0",
+    "INSTRUMENTS_REFRESH": "false",
 })
 
 

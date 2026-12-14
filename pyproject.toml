@@ -11,7 +11,7 @@ license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
 authors = [{ name = "n1ftyn1k and dhan-gateway contributors" }]
-keywords = ["dhan", "dhanhq", "nse", "bse", "nifty", "banknifty", "finnifty", "sensex", "indian-stock-market", "options-trading", "option-chain", "option-greeks", "fno", "market-data", "ohlc", "algo-trading", "trading-api", "totp", "gateway"]
+keywords = ["dhan", "dhanhq", "nse", "bse", "nifty", "banknifty", "finnifty", "sensex", "indian-stock-market", "options-trading", "option-chain", "option-greeks", "fno", "market-data", "ohlc", "algo-trading", "trading-api", "totp", "gateway", "mcp", "mcp-server"]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Framework :: Flask",
@@ -42,7 +42,11 @@ server = [
   "redis>=5.0",
 ]
 postgres = ["psycopg2-binary>=2.9.10"]
-dev = ["pytest>=8.0", "ruff>=0.9"]
+# MCP server that talks to a running gateway over HTTP. The `dhan-gateway-mcp` command is installed by
+# the companion distribution in packages/dhan-gateway-mcp; with this extra alone, run
+# `python -m dhan_gateway.mcp_server`.
+mcp = ["mcp>=2,<3"]
+dev = ["pytest>=8.0", "ruff>=0.9", "mcp>=2,<3", "responses>=0.25"]
 
 [project.scripts]
 dhan-gateway = "dhan_gateway.app:main"
@@ -60,7 +64,7 @@ path = "src/dhan_gateway/__init__.py"
 packages = ["src/dhan_gateway"]
 
 [tool.hatch.build.targets.sdist]
-include = ["/src", "/tests", "/docs", "/.env.example", "/CHANGELOG.md"]
+include = ["/src", "/tests", "/docs", "/.env.example", "/CHANGELOG.md", "/server.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
