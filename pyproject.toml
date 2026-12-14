@@ -5,13 +5,13 @@ build-backend = "hatchling.build"
 [project]
 name = "dhan-gateway"
 dynamic = ["version"]
-description = "Self-hosted REST gateway for the DhanHQ v2 API: one process owns the token, renews it daily via TOTP, caches and rate-limits for all your clients."
+description = "Self-hosted DhanHQ v2 API gateway for Indian options traders: NSE/BSE index option chains with Greeks (NIFTY, BANKNIFTY, FINNIFTY, SENSEX), strike-by-delta, OHLC, daily TOTP token renewal, caching and rate limiting."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
 authors = [{ name = "n1ftyn1k and dhan-gateway contributors" }]
-keywords = ["dhan", "dhanhq", "trading", "gateway", "totp", "option-chain"]
+keywords = ["dhan", "dhanhq", "nse", "bse", "nifty", "banknifty", "finnifty", "sensex", "indian-stock-market", "options-trading", "option-chain", "option-greeks", "fno", "market-data", "ohlc", "algo-trading", "trading-api", "totp", "gateway"]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Framework :: Flask",

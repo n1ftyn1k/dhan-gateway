@@ -5,11 +5,10 @@
 [![PyPI](https://img.shields.io/pypi/v/dhan-gateway)](https://pypi.org/project/dhan-gateway/)
 [![Python versions](https://img.shields.io/pypi/pyversions/dhan-gateway)](https://pypi.org/project/dhan-gateway/)
 
-**A self-hosted REST gateway for the DhanHQ v2 API: one small service owns your Dhan access token, renews it every day via TOTP, and caches and rate-limits market data for all your clients.**
+**A self-hosted REST gateway for the DhanHQ v2 API, built for Indian options traders: NSE/BSE index option chains with Greeks (NIFTY, BANKNIFTY, FINNIFTY, SENSEX), strike-by-delta, expiry dates and OHLC candles. One small service owns your Dhan access token, renews it every day via TOTP, and caches and rate-limits market data for all your bots, scripts and dashboards.**
 
 > Unofficial. Not affiliated with or endorsed by Dhan / Raise Securities. Not financial advice. Use at your own risk; you are responsible for compliance with Dhan's terms and SEBI rules.
 
-> **Status:** pre-release. The PyPI/Python badges, `pip install dhan-gateway` and the `ghcr.io/n1ftyn1k/dhan-gateway` image start working once v0.1.0 is published. Until then, build from source: `docker compose up -d --build` or `pip install ".[server]"` from a clone.
 
 ## Why
 
