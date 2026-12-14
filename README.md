@@ -134,6 +134,20 @@ curl -H "access-token: $(dhan-token get)" https://api.dhan.co/v2/profile
 
 `renew` invalidates the previous token on Dhan's side (one active token per account), and Dhan allows one generation every 2 minutes. There is intentionally no command or endpoint that prints a TOTP code.
 
+## Python client
+
+`pip install dhan-gateway` includes a typed client for the read endpoints. It needs only the core install, not the server extra.
+
+```python
+from dhan_gateway.client import GatewayClient
+
+with GatewayClient() as gateway:  # reads DHAN_GATEWAY_URL (default http://127.0.0.1:5003) and DHAN_GATEWAY_API_KEY
+    expiry = gateway.expiry_dates("NIFTY")["expiry_dates"][0]
+    strike = gateway.strike_by_delta("NIFTY", expiry, 0.3, "CE")["strike_price"]
+```
+
+Methods: `option_chain`, `strike_by_delta`, `expiry_dates`, `underlying_price`, `ohlc_daily`, `ohlc_intraday`, `ohlc_historical`, `token_status`, `symbols` and `health`. Each returns the `data` object of the response; dates can be `datetime.date` or `YYYY-MM-DD` strings. Errors are subclasses of `GatewayError`: `BadRequestError` (400), `AuthenticationError` (401), `NotFoundError` (404), `RateLimitedError` (429, with `retry_after` in seconds), `NoTokenError` (503, no valid Dhan token) and `GatewayUnavailableError` (other 5xx, redirects, connection failures). `symbols()` needs a gateway newer than 0.1.0 and raises `NotFoundError` on older ones.
+
 ## Configuration
 
 All configuration is environment variables; `.env` in the working directory is loaded automatically. [`.env.example`](.env.example) documents every option.
