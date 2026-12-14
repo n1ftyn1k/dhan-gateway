@@ -115,7 +115,7 @@ Supported symbols in v0.1: `NIFTY`, `BANKNIFTY`, `FINNIFTY`, `SENSEX`. Responses
 
 Dates are `YYYY-MM-DD` and **both ends of a range are inclusive**: `from_date=2026-12-01&to_date=2026-12-10` returns candles for the 1st through the 10th. (Dhan's own daily API excludes the end date; the gateway adjusts for that.) Ranges that include today are cached for `CACHE_OPTION_CHAIN_TTL` seconds, closed ranges for `CACHE_OHLC_TTL`.
 
-Errors are `{"success": false, "error": "..."}` with status 400 (bad input), 401 (missing/wrong gateway key), 404, 429 (Dhan's daily data-API cap is used up), 503 (the gateway has no valid Dhan token) or 500 (upstream or internal failure).
+Errors are `{"success": false, "error": "..."}` with status 400 (bad input), 401 (missing/wrong gateway key), 404, 429 (Dhan's daily data-API cap is used up; `Retry-After` gives the seconds until it resets), 503 (the gateway has no valid Dhan token) or 500 (upstream or internal failure).
 
 ## The `dhan-token` CLI
 
@@ -157,9 +157,9 @@ All configuration is environment variables; `.env` in the working directory is l
 | `CACHE_OHLC_TTL` | `86400` | Seconds |
 | `CACHE_EXPIRY_TTL` | `3600` | Seconds |
 | `CACHE_UNDERLYING_PRICE_TTL` | `10` | Seconds |
-| `RATE_LIMIT_OPTION_CHAIN_SECONDS` | `3` | Seconds between option-chain / expiry-list calls to Dhan |
+| `RATE_LIMIT_OPTION_CHAIN_SECONDS` | `3.1` | Seconds between option-chain / expiry-list calls to Dhan. Dhan's limit is 3 s; the default adds 0.1 s of headroom for network jitter |
 | `RATE_LIMIT_OPTION_CHAIN_SCRIPS` / `RATE_LIMIT_OPTION_CHAIN_SCRIPS_WINDOW` | `10` / `8` | Option chain: unique underlyings allowed per window (seconds) |
-| `RATE_LIMIT_DATA_PER_SECOND` | `5` | Candle (data API) calls to Dhan per second |
+| `RATE_LIMIT_DATA_PER_SECOND` | `5` | Candle (data API) calls to Dhan per second (whole number, like the other per-second and per-day limits) |
 | `RATE_LIMIT_DATA_PER_DAY` | `100000` | Candle calls per day; beyond it the gateway answers 429 until midnight in `TIMEZONE` |
 | `RATE_LIMIT_QUOTE_PER_SECOND` | `1` | Market-quote calls per second |
 | `RATE_LIMIT_OTHER_PER_SECOND` | `20` | Any other Dhan call (e.g. token validation via the profile API) |
@@ -204,7 +204,7 @@ This service holds credentials that can generate a trading session for your acco
 - **Single account, single key.** One Dhan account per gateway and one shared API key for all clients; no per-client keys, scopes or audit trail.
 - **Single process.** No horizontal scaling; the in-process cache and rate limiter are per process.
 - **Token expiry source.** Expiry is read from the token's JWT `exp` claim. If that is ever unreadable the gateway falls back to Dhan's `expiryTime` field, which carries no UTC offset; it is interpreted as Indian time, which is inferred from Dhan's examples and not confirmed by their documentation.
-- **Rate-limit state is in memory.** The `RATE_LIMIT_*` settings default to Dhan's documented limits (`0` turns one off) and are enforced per process: the daily data-API count restarts from zero when the gateway restarts, and calls made to Dhan outside the gateway are not counted. Dhan does not document when its daily count resets; the gateway assumes midnight in `TIMEZONE`. The option-chain interval applies to the whole bucket (chains and expiry lists for all symbols), which is stricter than Dhan requires.
+- **Rate-limit state is in memory.** The `RATE_LIMIT_*` settings default to Dhan's documented limits, with 0.1 s of headroom on the option-chain interval (`0` turns one off), and are enforced per process: the daily data-API count restarts from zero when the gateway restarts, and calls made to Dhan outside the gateway are not counted. Dhan does not document when its daily count resets; the gateway assumes midnight in `TIMEZONE`. The option-chain interval applies to the whole bucket (chains and expiry lists for all symbols), which is stricter than Dhan requires.
 - **Underlying price freshness.** `/underlying-price` is taken from the cached option chain, so it can lag by up to `CACHE_OPTION_CHAIN_TTL`.
 - **Four indices only**, read-only market data, token stored unencrypted (see above).
 

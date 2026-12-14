@@ -10,13 +10,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Per-endpoint upstream rate limits matching Dhan's documented categories: option chain (1 request per 3 s plus 10 unique underlyings per 8 s), data APIs (5 per second, 100,000 per day), market quote (1 per second) and everything else (20 per second). Configured with the new `RATE_LIMIT_*` settings. (#6)
-- HTTP 429 with an explanatory message when the daily data-API cap is used up; the count resets at midnight in `TIMEZONE`.
+- HTTP 429 with an explanatory message and a `Retry-After` header when the daily data-API cap is used up; the count resets at midnight in `TIMEZONE`.
 - `rate_limits` section in `/metrics`: requests, waits, total wait time and rejections per bucket.
 
 ### Changed
 
 - OHLC calls no longer wait for the option-chain interval; each Dhan API category has its own limiter.
-- The default option-chain interval is 3 s (was 3.1 s).
+- `RATE_LIMIT_SECONDS=0` no longer turns all upstream rate limiting off: it only affects the option-chain interval. Set the per-bucket `RATE_LIMIT_*` settings to `0` to turn the data, quote and other limits off.
+- The server refuses to start when a `RATE_LIMIT_*` setting is not a valid non-negative number.
 
 ### Deprecated
 
