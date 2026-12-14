@@ -9,7 +9,7 @@ from typing import Any, Callable, Optional, Tuple
 from flask import g, jsonify, request
 
 from dhan_gateway.database import log_api_request
-from dhan_gateway.dhanhq_client import DhanHQError, DhanHQTokenError
+from dhan_gateway.dhanhq_client import DhanHQError, DhanHQRateLimitError, DhanHQTokenError
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +51,8 @@ def api_endpoint(view: Callable) -> Callable:
             status, error, detail = e.status_code, e.message, e.message
         except DhanHQTokenError as e:
             status, error, detail = 503, "No valid DhanHQ access token. Renew it and retry.", str(e)
+        except DhanHQRateLimitError as e:
+            status, error, detail = 429, str(e), str(e)
         except DhanHQError as e:
             status, error, detail = 500, "DhanHQ API request failed", str(e)
             logger.error(f"{request.path}: {detail}")

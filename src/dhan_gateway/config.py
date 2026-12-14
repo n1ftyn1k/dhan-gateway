@@ -82,8 +82,19 @@ class Config:
     CACHE_EXPIRY_TTL = int(os.getenv('CACHE_EXPIRY_TTL', 3600))
     CACHE_UNDERLYING_PRICE_TTL = int(os.getenv('CACHE_UNDERLYING_PRICE_TTL', 10))
 
-    # Minimum gap between upstream DhanHQ calls
-    RATE_LIMIT_SECONDS = float(os.getenv('RATE_LIMIT_SECONDS', 3.1))
+    # Upstream rate limits per Dhan API category; defaults are Dhan's documented limits
+    # (https://docs.dhanhq.co/api/v2/, "Rate Limits"). 0 turns a limit off.
+    # RATE_LIMIT_SECONDS is the deprecated v0.1 name of the option-chain interval.
+    RATE_LIMIT_SECONDS_LEGACY = os.getenv('RATE_LIMIT_SECONDS')
+    RATE_LIMIT_OPTION_CHAIN_SECONDS = float(
+        os.getenv('RATE_LIMIT_OPTION_CHAIN_SECONDS') or RATE_LIMIT_SECONDS_LEGACY or 3.0
+    )
+    RATE_LIMIT_OPTION_CHAIN_SCRIPS = int(os.getenv('RATE_LIMIT_OPTION_CHAIN_SCRIPS', 10))
+    RATE_LIMIT_OPTION_CHAIN_SCRIPS_WINDOW = float(os.getenv('RATE_LIMIT_OPTION_CHAIN_SCRIPS_WINDOW', 8))
+    RATE_LIMIT_DATA_PER_SECOND = int(os.getenv('RATE_LIMIT_DATA_PER_SECOND', 5))
+    RATE_LIMIT_DATA_PER_DAY = int(os.getenv('RATE_LIMIT_DATA_PER_DAY', 100000))
+    RATE_LIMIT_QUOTE_PER_SECOND = int(os.getenv('RATE_LIMIT_QUOTE_PER_SECOND', 1))
+    RATE_LIMIT_OTHER_PER_SECOND = int(os.getenv('RATE_LIMIT_OTHER_PER_SECOND', 20))
 
     # Token Management
     TOKEN_REFRESH_BUFFER_MINUTES = 30
@@ -177,3 +188,8 @@ def setup_logging():
     logging.getLogger('dhan_gateway').setLevel(getattr(logging, Config.LOG_LEVEL.upper(), logging.INFO))
     for name in ('urllib3', 'requests'):
         logging.getLogger(name).setLevel(logging.WARNING)
+    if Config.RATE_LIMIT_SECONDS_LEGACY:
+        logging.getLogger(__name__).warning(
+            "RATE_LIMIT_SECONDS is deprecated: it now sets only the option-chain interval. "
+            "Use RATE_LIMIT_OPTION_CHAIN_SECONDS instead."
+        )

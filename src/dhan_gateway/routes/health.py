@@ -15,6 +15,7 @@ from dhan_gateway import __version__
 from dhan_gateway.cache_manager import cache_manager
 from dhan_gateway.config import get_config
 from dhan_gateway.database import get_database_stats, test_database_connection
+from dhan_gateway.ratelimit import limiters
 from dhan_gateway.token_manager import token_manager
 
 # Setup logging
@@ -97,7 +98,7 @@ def get_metrics():
         # System information
         system_info = {
             "service_name": config.SERVICE_NAME,
-            "rate_limit_seconds": config.RATE_LIMIT_SECONDS,
+            "rate_limit_seconds": config.RATE_LIMIT_OPTION_CHAIN_SECONDS,
             "cache_ttl_config": {
                 "option_chain": config.CACHE_OPTION_CHAIN_TTL,
                 "ohlc": config.CACHE_OHLC_TTL,
@@ -110,6 +111,7 @@ def get_metrics():
             "service": system_info,
             "database": db_stats,
             "cache": cache_stats,
+            "rate_limits": {name: limiter.stats() for name, limiter in limiters.items()},
             "authentication": {
                 "has_valid_token": token_status.get("is_valid", False),
                 "token_expires_at": token_status.get("expires_at"),
