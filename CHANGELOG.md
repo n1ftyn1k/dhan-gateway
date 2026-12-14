@@ -9,8 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `dhan-gateway-mcp`: a Model Context Protocol server (new `[mcp]` extra) that exposes the gateway's read endpoints as eight read-only tools for Claude and other MCP clients. It is a separate process that calls a running gateway over HTTP with the API key; stdio transport by default, optional `streamable-http` bound to `127.0.0.1`. See [docs/mcp.md](docs/mcp.md).
-- `server.json` manifest for the official MCP registry.
+- `dhan-gateway-mcp`: a Model Context Protocol server (new companion package `dhan-gateway-mcp`, or the `[mcp]` extra with `python -m dhan_gateway.mcp_server`) that exposes the gateway's read endpoints as eight read-only tools for Claude and other MCP clients. It is a separate process that calls a running gateway over HTTP with the API key; stdio transport by default, optional `streamable-http` bound to `127.0.0.1`. See [docs/mcp.md](docs/mcp.md).
+- `server.json` manifest for the official MCP registry, and a release job that publishes `dhan-gateway-mcp` to PyPI alongside `dhan-gateway`.
 
 ## [0.1.0] - 2026-12-14
 

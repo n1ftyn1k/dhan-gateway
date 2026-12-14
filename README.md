@@ -139,9 +139,10 @@ curl -H "access-token: $(dhan-token get)" https://api.dhan.co/v2/profile
 `dhan-gateway-mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server that exposes the gateway's read endpoints (option chain, strike-by-delta, expiries, underlying price, OHLC, token status) as read-only tools for Claude Desktop, Claude Code and other MCP clients. It is a separate, thin process that calls a running gateway over HTTP with the API key, so assistants share the same token, cache and rate limiter.
 
 ```bash
-pip install "dhan-gateway[mcp]"
-claude mcp add dhan-gateway -e DHAN_GATEWAY_API_KEY=<your GATEWAY_API_KEY> -- dhan-gateway-mcp
+claude mcp add dhan-gateway -e DHAN_GATEWAY_API_KEY=<your GATEWAY_API_KEY> -- uvx dhan-gateway-mcp
 ```
+
+`uvx dhan-gateway-mcp` runs the companion package [`dhan-gateway-mcp`](packages/dhan-gateway-mcp) (`pip install dhan-gateway-mcp` also works). In an environment that already has `dhan-gateway`, `pip install "dhan-gateway[mcp]"` and `python -m dhan_gateway.mcp_server` do the same.
 
 Setup for Claude Desktop, the tool reference and security notes: [docs/mcp.md](docs/mcp.md).
 
