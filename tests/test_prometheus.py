@@ -8,10 +8,12 @@ from pathlib import Path
 import pytest
 import requests
 import responses
+from prometheus_client import CollectorRegistry
 from prometheus_client.parser import text_string_to_metric_families
 
 from dhan_gateway import database as db
 from dhan_gateway import dhanhq_client as dc
+from dhan_gateway import metrics
 from dhan_gateway import token_manager as tm
 from dhan_gateway.config import Config
 from dhan_gateway.dhanhq_client import DhanHQError, DhanHQTokenError, dhanhq_client
@@ -74,10 +76,17 @@ class TestEndpoint:
         for secret in (TOKEN, "1000000001", TEST_API_KEY, Config.DHANHQ_TOTP_SECRET):
             assert secret not in text
 
-    def test_every_metric_is_documented(self, client, auth_headers, token):
-        with responses.RequestsMock() as mock:
-            mock.post(f"{API}/optionchain", json={})
-            dhanhq_client._make_request("/optionchain", {})  # metrics without samples would not be listed
+    def test_registering_the_collector_does_not_read_the_database(self, monkeypatch):
+        """It is registered on import, before the database is set up."""
+        def fail():
+            raise AssertionError("database read")
+
+        monkeypatch.setattr(metrics, "get_token_status", fail)
+        CollectorRegistry(auto_describe=True).register(metrics.StateCollector())
+
+    def test_every_metric_is_documented(self, client, auth_headers, empty_store):
+        # The expiry is only exposed with a valid token
+        db.save_token(TOKEN, "1000000001", expires_at=datetime.now(timezone.utc) + timedelta(hours=1))
         text = client.get("/metrics/prometheus", headers=auth_headers).get_data(as_text=True)
         exposed = set(re.findall(r"^# TYPE (dhan_gateway_\w+)", text, re.M))
         docs = (Path(__file__).parent.parent / "docs/monitoring.md").read_text()
@@ -86,7 +95,16 @@ class TestEndpoint:
 
 
 class TestUpstreamRequests:
+    def test_market_data_results_start_at_zero(self, scrape):
+        """Without this, an alert on the first 401 after a restart cannot fire."""
+        samples = scrape()
+        for endpoint in ("/optionchain", "/optionchain/expirylist", "/charts/historical", "/charts/intraday"):
+            for status in ("200", "401"):
+                assert ("dhan_gateway_upstream_requests_total", (endpoint, status)) in samples
+
     def test_each_attempt_is_counted_with_its_status(self, changes, scrape, token):
+        durations = "dhan_gateway_upstream_request_duration_seconds_count", ("/optionchain",)
+        before = scrape().get(durations, 0)
         with responses.RequestsMock() as mock:
             mock.post(f"{API}/optionchain", status=500)
             mock.post(f"{API}/optionchain", status=429)
@@ -94,8 +112,7 @@ class TestUpstreamRequests:
             seen = changes(lambda: dhanhq_client._make_request("/optionchain", {}))
         for status in ("500", "429", "200"):
             assert seen["dhan_gateway_upstream_requests_total", ("/optionchain", status)] == 1
-        count = scrape()["dhan_gateway_upstream_request_duration_seconds_count", ("/optionchain",)]
-        assert count >= 3
+        assert scrape()[durations] - before == 3
 
     def test_duration_is_in_seconds(self, scrape):
         name = "dhan_gateway_upstream_request_duration_seconds_sum"
@@ -167,6 +184,22 @@ class TestRenewals:
             ("dhan_gateway_token_renewals_total", (outcome,)): 1,
             ("dhan_gateway_upstream_requests_total", ("/app/generateAccessToken", "200")): 1,
         }
+
+    def test_time_of_the_last_attempt_is_kept_per_outcome(self, scrape, empty_store):
+        def renew(body):
+            with responses.RequestsMock() as mock:
+                mock.post(tm.GENERATE_TOKEN_URL, json=body)
+                tm.token_manager.renew_token()
+            samples = scrape()
+            return {outcome: samples["dhan_gateway_token_last_renewal_timestamp_seconds", (outcome,)]
+                    for outcome in ("success", "retryable_failure", "terminal_failure")}
+
+        started = time.time()
+        failed = renew({"status": "error", "message": "Invalid Pin"})
+        assert started <= failed["terminal_failure"] <= time.time()
+        assert failed["terminal_failure"] > failed["success"]
+        renewed = renew({"accessToken": TOKEN, "expiryTime": "2030-01-01T00:00:00"})
+        assert renewed["success"] > renewed["terminal_failure"] == failed["terminal_failure"]
 
     def test_missing_credentials_are_a_terminal_failure(self, changes, monkeypatch):
         monkeypatch.setattr(Config, "DHANHQ_PIN", "")

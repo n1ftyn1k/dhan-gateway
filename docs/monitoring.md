@@ -24,9 +24,10 @@ The gateway key opens the whole API, so treat the Prometheus host as a trusted c
 
 | Metric | Type | Labels | Meaning |
 | --- | --- | --- | --- |
-| `dhan_gateway_token_valid` | gauge | | 1 if there is an access token that has not expired, otherwise 0. A token Dhan has revoked still counts as valid here; it shows up as `status="401"` below. |
+| `dhan_gateway_token_valid` | gauge | | 1 if there is an access token that has not expired, otherwise 0 (also when the database cannot be read). A token Dhan has revoked still counts as valid here; it shows up as `status="401"` below. |
 | `dhan_gateway_token_expiry_timestamp_seconds` | gauge | | Unix time at which the token expires. Absent without a valid token. |
 | `dhan_gateway_token_renewals_total` | counter | `outcome` | Attempts to generate a token via TOTP + PIN. `outcome` is `success`, `retryable_failure` (a timeout, a rejected TOTP code, Dhan's 2-minute limit) or `terminal_failure` (a wrong PIN, missing credentials: needs you). |
+| `dhan_gateway_token_last_renewal_timestamp_seconds` | gauge | `outcome` | Unix time of the last attempt with this outcome since the gateway started, 0 if there was none. |
 | `dhan_gateway_upstream_requests_total` | counter | `endpoint`, `status` | HTTP requests to Dhan, retries included. `status` is the HTTP status, `timeout`, or `error` when there was no response. |
 | `dhan_gateway_upstream_request_duration_seconds` | histogram | `endpoint` | Duration of those requests, without time spent waiting for the rate limiter. |
 | `dhan_gateway_cache_lookups_total` | counter | `type`, `result` | Cache lookups. `type` is `option_chain`, `expiry_dates`, `ohlc` or `underlying_price`; `result` is `hit` or `miss`. One request can do several lookups. |
@@ -41,10 +42,11 @@ The standard `process_*` and `python_*` metrics are included as well.
 
 Good to know:
 
-- Counters start from zero when the gateway restarts, which `rate()` and `increase()` handle.
-- Renewals made with the `dhan-token` CLI run in their own process, so they are not in the counters. The two token gauges do reflect them.
+- Counters start from zero when the gateway restarts. `rate()` and `increase()` allow for that, but miss what happens between the restart and the next scrape.
+- Renewals made with the `dhan-token` CLI run in their own process, so they are not in the renewal metrics. `dhan_gateway_token_valid` and the expiry do reflect them.
 - A 200 from `/app/generateAccessToken` is not a successful renewal: Dhan also answers 200 when it rejects a TOTP code. Use `dhan_gateway_token_renewals_total`.
 - The daily download of the instrument list is a public file, not an API call, and is not counted.
+- The ratio queries below return `NaN` when there was no traffic in the window.
 
 ## Useful queries
 
@@ -78,14 +80,14 @@ groups:
         expr: dhan_gateway_token_valid == 0
         for: 5m
       - alert: DhanTokenRenewalFailing
-        # Failures that a later attempt made good are ignored
+        # The last attempt failed. Clears when a renewal succeeds (or the gateway restarts)
         expr: >-
-          sum(increase(dhan_gateway_token_renewals_total{outcome!="success"}[1h])) > 0
-          unless sum(increase(dhan_gateway_token_renewals_total{outcome="success"}[1h])) > 0
+          max by (instance) (dhan_gateway_token_last_renewal_timestamp_seconds{outcome!="success"})
+          > max by (instance) (dhan_gateway_token_last_renewal_timestamp_seconds{outcome="success"})
         for: 10m
       - alert: DhanRejectsToken
-        # /profile is left out: it also checks tokens pasted by hand
-        expr: sum(rate(dhan_gateway_upstream_requests_total{status="401", endpoint!="/profile"}[10m])) > 0
+        # Market data only: /profile also checks tokens pasted by hand
+        expr: sum by (instance) (rate(dhan_gateway_upstream_requests_total{status="401", endpoint=~"/(optionchain|charts).*"}[10m])) > 0
       - alert: DhanDailyCapNearlyUsed
         expr: dhan_gateway_rate_limit_daily_requests / dhan_gateway_rate_limit_daily_limit > 0.9
 ```

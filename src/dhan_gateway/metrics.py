@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from typing import Iterator
 
 import requests
-from prometheus_client import Counter, Histogram, disable_created_metrics
+from prometheus_client import Counter, Gauge, Histogram, disable_created_metrics
 from prometheus_client.core import REGISTRY, CounterMetricFamily, GaugeMetricFamily
 from prometheus_client.registry import Collector
 
@@ -35,13 +35,20 @@ CACHE_LOOKUPS = Counter(
 TOKEN_RENEWALS = Counter(
     'dhan_gateway_token_renewals_total',
     'Attempts to generate an access token via TOTP + PIN.', ['outcome'])
+TOKEN_LAST_RENEWAL = Gauge(
+    'dhan_gateway_token_last_renewal_timestamp_seconds',
+    'Unix time of the last attempt with this outcome since the gateway started, 0 if there was none.', ['outcome'])
 
-# Series that start at 0, so that increase() sees their first event
+# Series that start at 0, so that rate() and increase() see their first event
+for _endpoint in ('/optionchain', '/optionchain/expirylist', '/charts/historical', '/charts/intraday'):
+    for _status in (200, 401):
+        UPSTREAM_REQUESTS.labels(_endpoint, _status)
 for _type in ('option_chain', 'expiry_dates', 'ohlc', 'underlying_price'):
     for _result in ('hit', 'miss'):
         CACHE_LOOKUPS.labels(_type, _result)
 for _outcome in ('success', 'retryable_failure', 'terminal_failure'):
     TOKEN_RENEWALS.labels(_outcome)
+    TOKEN_LAST_RENEWAL.labels(_outcome)
 
 
 @contextmanager
@@ -65,11 +72,12 @@ def count_cache_lookup(data_type: str, hit: bool) -> None:
 
 def count_renewal(result: dict) -> None:
     """Count a token_manager renewal result."""
-    if result['success']:
+    if result.get('success'):
         outcome = 'success'
     else:
-        outcome = 'terminal_failure' if result['terminal'] else 'retryable_failure'
+        outcome = 'terminal_failure' if result.get('terminal') else 'retryable_failure'
     TOKEN_RENEWALS.labels(outcome).inc()
+    TOKEN_LAST_RENEWAL.labels(outcome).set_to_current_time()
 
 
 class StateCollector(Collector):
