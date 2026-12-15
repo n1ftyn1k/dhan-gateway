@@ -33,6 +33,7 @@ __all__ = [
     "OptionQuote",
     "RateLimitedError",
     "StrikeByDelta",
+    "StrikeDetails",
     "StrikeRow",
     "SymbolInfo",
     "SymbolSearch",
@@ -134,6 +135,18 @@ class OptionChain(TypedDict, total=False):
     timestamp: str
 
 
+class StrikeDetails(TypedDict):
+    strike_price: float
+    actual_delta: float
+    gamma: float
+    theta: float
+    vega: float
+    last_price: float
+    implied_volatility: float
+    open_interest: int
+    volume: int
+
+
 class StrikeByDelta(TypedDict):
     symbol: str
     expiry: str
@@ -141,7 +154,7 @@ class StrikeByDelta(TypedDict):
     option_type: str
     strike_price: float
     underlying_price: float | None
-    details: dict[str, Any]
+    details: StrikeDetails
 
 
 class ExpiryDates(TypedDict):

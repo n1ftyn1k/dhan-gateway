@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `GET /openapi.json`: an OpenAPI 3.1 document generated from the routes, for client generators, and Swagger UI at `GET /docs`. Both need the API key or a browser session from `/auth/login`.
+- `StrikeDetails`: a type for the `details` of `GatewayClient.strike_by_delta()`.
+
+### Changed
+
+- The endpoint index at `/` is generated from the OpenAPI document: path parameters carry their real names, and `api_docs` points to `/docs`.
+
 ## [0.2.0] - 2026-12-15
 
 ### Added

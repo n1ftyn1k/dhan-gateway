@@ -2,8 +2,9 @@
 Request authentication for dhan-gateway.
 
 Every route except the container probes requires the gateway API key, sent as
-`X-API-Key: <key>` or `Authorization: Bearer <key>`. The browser pages under
-/auth/ additionally accept a signed session cookie obtained at /auth/login.
+`X-API-Key: <key>` or `Authorization: Bearer <key>`. The browser pages (/auth/
+and the API documentation) additionally accept a signed session cookie obtained
+at /auth/login.
 The session cookie is deliberately NOT accepted on /api/ routes, so a browser
 that is logged in to the token page cannot be tricked into API calls (CSRF).
 The session stores an HMAC of the API key, so rotating the key ends every
@@ -21,7 +22,7 @@ from dhan_gateway.config import get_config
 config = get_config()
 
 OPEN_PATHS = frozenset({'/health', '/liveness', '/ready', '/auth/login'})
-BROWSER_BLUEPRINT = 'manual_auth'
+BROWSER_BLUEPRINTS = frozenset({'manual_auth', 'docs'})
 SESSION_FLAG = 'gateway_authenticated'
 
 
@@ -65,11 +66,11 @@ def require_api_key():
     if api_key_matches(_supplied_key()):
         return None
 
-    if request.blueprint == BROWSER_BLUEPRINT:
+    if request.blueprint in BROWSER_BLUEPRINTS:
         if session_is_valid():
             return None
         if not request.path.endswith('.json'):
-            return redirect('/auth/login')
+            return redirect('/auth/login?next=/docs' if request.path == '/docs' else '/auth/login')
 
     return jsonify({
         'success': False,

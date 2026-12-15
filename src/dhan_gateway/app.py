@@ -32,8 +32,10 @@ def create_app(start_scheduler: bool = True):
 
     from dhan_gateway.cache_manager import cache_manager
     from dhan_gateway.database import init_database, test_database_connection
+    from dhan_gateway.openapi import build_spec, endpoint_index
     from dhan_gateway.routes.auth import auth_bp
     from dhan_gateway.routes.auth_manual import manual_auth_bp
+    from dhan_gateway.routes.docs import docs_bp
     from dhan_gateway.routes.health import health_bp
     from dhan_gateway.routes.ohlc import ohlc_bp
     from dhan_gateway.routes.option_chain import option_chain_bp
@@ -70,6 +72,7 @@ def create_app(start_scheduler: bool = True):
     app.register_blueprint(auth_bp)
     app.register_blueprint(manual_auth_bp)
     app.register_blueprint(health_bp)
+    app.register_blueprint(docs_bp)
 
     if start_scheduler:
         from dhan_gateway.scheduler import start_scheduler as _start_scheduler
@@ -127,38 +130,7 @@ def create_app(start_scheduler: bool = True):
             'service': 'dhan-gateway',
             'version': __version__,
             'status': 'running',
-            'endpoints': {
-                'option_chain': {
-                    'GET /api/v1/option-chain/{symbol}': 'Get option chain for nearest expiry',
-                    'GET /api/v1/option-chain/{symbol}/{expiry}': 'Get option chain for specific expiry',
-                    'GET /api/v1/strike-by-delta/{symbol}/{expiry}/{delta}/{option_type}': 'Find strike by delta',
-                    'GET /api/v1/expiry-dates/{symbol}': 'Get available expiry dates',
-                    'GET /api/v1/underlying-price/{symbol}': 'Get current underlying price',
-                    'GET /api/v1/symbols': 'Search supported underlyings (?q=prefix&type=index|stock)'
-                },
-                'ohlc_data': {
-                    'GET /api/v1/ohlc/daily/{symbol}': 'Get daily OHLC data',
-                    'GET /api/v1/ohlc/intraday/{symbol}': 'Get intraday OHLC data',
-                    'GET /api/v1/ohlc/historical/{symbol}/{from_date}/{to_date}': 'Get historical OHLC data'
-                },
-                'authentication': {
-                    'GET /api/v1/auth/status': 'Get token status',
-                    'POST /api/v1/auth/manual-token': 'Save manual token',
-                    'POST /api/v1/auth/test-renewal': 'Generate a new token now via TOTP + PIN',
-                    'POST /api/v1/auth/initiate-oauth': 'Start OAuth flow',
-                    'POST /api/v1/auth/complete-oauth': 'Complete OAuth flow',
-                    'POST /api/v1/auth/refresh-token': 'Force token refresh',
-                    'POST /api/v1/auth/validate-token': 'Validate token',
-                    'POST /api/v1/auth/test-notification': 'Send a test notification',
-                    'POST /api/v1/auth/send-token-reminder': 'Send the token reminder now'
-                },
-                'monitoring': {
-                    'GET /health': 'Service health check',
-                    'GET /metrics': 'Service metrics',
-                    'GET /ready': 'Readiness check',
-                    'GET /liveness': 'Liveness check'
-                }
-            },
+            'endpoints': endpoint_index(spec),
             'authentication_status': {
                 'has_valid_token': token_status.get('is_valid', False),
                 'requires_refresh': token_status.get('requires_refresh', True),
@@ -166,8 +138,11 @@ def create_app(start_scheduler: bool = True):
             },
             'supported_symbols': ['NIFTY', 'BANKNIFTY', 'SENSEX', 'FINNIFTY'],
             'rate_limit': "per DhanHQ API category (option chain, data, quote); see README",
-            'documentation': 'https://github.com/n1ftyn1k/dhan-gateway#readme'
+            'documentation': 'https://github.com/n1ftyn1k/dhan-gateway#readme',
+            'api_docs': '/docs'
         }), 200
+
+    spec = app.extensions['openapi'] = build_spec(app.url_map)
 
     logger.info("dhan-gateway initialized successfully")
 
