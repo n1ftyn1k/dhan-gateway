@@ -1,9 +1,11 @@
 """The generated OpenAPI document, the /docs page, and their access rules."""
+import json
 import re
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from flask import Response
 from openapi_spec_validator import validate
 
 from dhan_gateway import __version__
@@ -29,7 +31,7 @@ MARKET_URLS = [
     "/api/v1/ohlc/intraday/NIFTY?interval=5",
     "/api/v1/ohlc/historical/NIFTY/2026-11-01/2026-11-10",
 ]
-OTHER_URLS = ["/", "/health", "/ready", "/liveness", "/metrics", "/api/v1/auth/status"]
+OTHER_URLS = ["/", "/health", "/ready", "/liveness", "/metrics", "/metrics/prometheus", "/api/v1/auth/status"]
 
 
 @pytest.fixture
@@ -182,9 +184,9 @@ class TestResponsesMatch:
     def test_the_check_rejects_undocumented_bodies(self, spec, change):
         body = {"success": True, "data": {"symbol": "NIFTY", "price": 24010.5}, "cache_hit": False, "timestamp": 1.5}
         path = "/api/v1/underlying-price/{symbol}"
-        check_response(spec, path, "GET", SimpleNamespace(status_code=200, get_json=lambda: body))
+        check_response(spec, path, "GET", Response(json.dumps(body), mimetype="application/json"))
         with pytest.raises(AssertionError):
-            check_response(spec, path, "GET", SimpleNamespace(status_code=200, get_json=lambda: {**body, **change}))
+            check_response(spec, path, "GET", Response(json.dumps({**body, **change}), mimetype="application/json"))
 
 
 class TestRequestsMatch:

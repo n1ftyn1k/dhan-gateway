@@ -12,6 +12,7 @@ from flask import g, jsonify, request
 from dhan_gateway.database import log_api_request
 from dhan_gateway.dhanhq_client import DhanHQError, DhanHQRateLimitError, DhanHQTokenError
 from dhan_gateway.instruments import instrument_master
+from dhan_gateway.metrics import count_cache_lookup
 
 logger = logging.getLogger(__name__)
 
@@ -107,11 +108,16 @@ def cached_fetch(key: str, read_cache: Callable[[], Optional[Any]], fetch: Calla
                  write_cache: Callable[[Any], Any]) -> Tuple[Any, bool]:
     """Read through the cache; concurrent misses for the same key make one upstream call.
 
+    Args:
+        key: '<kind of data>:<symbol>...', as in 'option_chain:NIFTY:2026-12-29'.
+
     Returns:
         (data, cache_hit)
     """
+    data_type = key.partition(':')[0]
     cached = read_cache()
     if cached:
+        count_cache_lookup(data_type, hit=True)
         return cached, True
 
     with _flight_locks_guard:
@@ -119,6 +125,7 @@ def cached_fetch(key: str, read_cache: Callable[[], Optional[Any]], fetch: Calla
     with lock:
         # Another request may have filled the cache while this one waited
         cached = read_cache()
+        count_cache_lookup(data_type, hit=bool(cached))
         if cached:
             return cached, True
         data = fetch()

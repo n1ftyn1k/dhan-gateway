@@ -9,7 +9,8 @@ behind the API key in /metrics and /api/v1/auth/status.
 import logging
 import time
 
-from flask import Blueprint, jsonify
+from flask import Blueprint, Response, jsonify
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from dhan_gateway import __version__
 from dhan_gateway.cache_manager import cache_manager
@@ -131,6 +132,12 @@ def get_metrics():
             "error": "Failed to collect metrics",
             "timestamp": time.time()
         }), 500
+
+
+@health_bp.route('/metrics/prometheus', methods=['GET'])
+def get_prometheus_metrics():
+    """Service metrics in the Prometheus text format (see dhan_gateway.metrics)."""
+    return Response(generate_latest(), content_type=CONTENT_TYPE_LATEST)
 
 
 @health_bp.route('/ready', methods=['GET'])

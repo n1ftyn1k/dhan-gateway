@@ -31,6 +31,7 @@ dependencies = [
   "SQLAlchemy>=2.0.30",
   "python-dotenv>=1.0",
   "tzdata>=2024.1",
+  "prometheus-client>=0.22",
 ]
 
 [project.optional-dependencies]

@@ -65,6 +65,8 @@ def check_response(spec, path, method, response):
     status = str(response.status_code)
     assert status in documented, f"{method} {path} answered an undocumented {status}"
 
-    schema = documented[status]["content"]["application/json"]["schema"]
-    errors = _errors(spec, schema, response.get_json())
+    content = documented[status]["content"]
+    assert response.mimetype in content, f"{method} {path} {status} answered with undocumented {response.mimetype}"
+    body = response.get_json() if response.is_json else response.get_data(as_text=True)
+    errors = _errors(spec, content[response.mimetype]["schema"], body)
     assert not errors, f"{method} {path} {status} does not match the OpenAPI document: {errors}"

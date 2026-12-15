@@ -21,6 +21,7 @@ from dhan_gateway.cache_manager import (
     get_cached_underlying_price,
 )
 from dhan_gateway.dhanhq_client import dhanhq_client, pick_strike_by_delta
+from dhan_gateway.metrics import count_cache_lookup
 from dhan_gateway.routes._common import ApiError, api_endpoint, cached_fetch, parse_date, require_symbol
 
 # Setup logging
@@ -150,6 +151,7 @@ def get_underlying_price(symbol: str):
     symbol = require_symbol(symbol, options=True)
 
     cached_price = get_cached_underlying_price(symbol)
+    count_cache_lookup('underlying_price', hit=cached_price is not None)
     if cached_price is not None:
         g.cache_hit = True
         return {'symbol': symbol, 'price': cached_price}
