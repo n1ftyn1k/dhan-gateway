@@ -2,12 +2,11 @@
 
 v0.1 is deliberately small: token ownership and renewal, option chain / expiry / OHLC endpoints for four indices, caching, one global rate limiter, notifications. This page lists where it goes next. Nothing here is a promise; priorities follow what users ask for. Open an issue before starting anything large.
 
-Done since v0.1: the **MCP server** (`dhan-gateway-mcp`, read-only tools for AI assistants; see [mcp.md](mcp.md)).
+Done since v0.1: the **MCP server** (`dhan-gateway-mcp`, read-only tools for AI assistants; see [mcp.md](mcp.md)) and the **OpenAPI document** with Swagger UI at `/docs`.
 
 ## v0.2 candidates
 
 - **Storage plugins.** A small interface for the token store so it can live somewhere other than SQL (an encrypted file, a secrets manager), and optional encryption at rest for the stored token.
-- **OpenAPI spec.** A generated OpenAPI 3 document and Swagger UI at `/docs`, so clients can be generated and the endpoint table stops being hand-maintained.
 - **Prometheus metrics.** `/metrics` is JSON today. Add a Prometheus text endpoint: upstream calls, cache hit ratio, rate-limiter wait time, token seconds-to-expiry, renewal outcomes.
 - **Websocket relay.** One upstream Dhan market-feed connection fanned out to many local websocket/SSE clients.
 - **Multi-account.** Several Dhan accounts in one gateway, each with its own credentials, token, limiter and API key scope.

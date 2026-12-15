@@ -21,7 +21,7 @@ from dhan_gateway.cache_manager import (
     get_cached_underlying_price,
 )
 from dhan_gateway.dhanhq_client import dhanhq_client, pick_strike_by_delta
-from dhan_gateway.routes._common import ApiError, api_endpoint, cached_fetch, require_symbol
+from dhan_gateway.routes._common import ApiError, api_endpoint, cached_fetch, parse_date, require_symbol
 
 # Setup logging
 logger = logging.getLogger(__name__)
@@ -71,7 +71,7 @@ def get_option_chain_current_expiry(symbol: str):
 def get_option_chain_specific_expiry(symbol: str, expiry: str):
     """Get option chain data for a specific expiry (YYYY-MM-DD)."""
     symbol = require_symbol(symbol, options=True)
-    option_data, g.cache_hit = _option_chain(symbol, expiry)
+    option_data, g.cache_hit = _option_chain(symbol, parse_date(expiry, 'expiry').isoformat())
     return option_data
 
 
@@ -88,6 +88,7 @@ def get_strike_by_delta(symbol: str, expiry: str, target_delta: str, option_type
         option_type: CE or PE
     """
     symbol = require_symbol(symbol, options=True)
+    expiry = parse_date(expiry, 'expiry').isoformat()
 
     option_type = option_type.upper()
     if option_type not in ('CE', 'PE'):

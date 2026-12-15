@@ -105,13 +105,13 @@ def save_manual_token():
     endpoint = '/auth/manual-token'
 
     try:
-        data = request.get_json()
-        if not data:
+        data = request.get_json(silent=True)
+        if not data or not isinstance(data, dict):
             _log_request(endpoint, {}, 400, error_message="Missing request body")
-            return _create_error_response("Request body is required")
+            return _create_error_response("A JSON object is required as the request body")
 
         access_token = data.get('access_token')
-        if not access_token:
+        if not access_token or not isinstance(access_token, str):
             _log_request(endpoint, {}, 400, error_message="Missing access_token")
             return _create_error_response("access_token is required")
 
@@ -209,13 +209,13 @@ def complete_oauth():
     endpoint = '/auth/complete-oauth'
 
     try:
-        data = request.get_json()
-        if not data:
+        data = request.get_json(silent=True)
+        if not data or not isinstance(data, dict):
             _log_request(endpoint, {}, 400, error_message="Missing request body")
-            return _create_error_response("Request body is required")
+            return _create_error_response("A JSON object is required as the request body")
 
         token_id = data.get('token_id')
-        if not token_id:
+        if not token_id or not isinstance(token_id, str):
             _log_request(endpoint, {}, 400, error_message="Missing token_id")
             return _create_error_response("token_id is required")
 
@@ -335,13 +335,13 @@ def validate_token():
     endpoint = '/auth/validate-token'
 
     try:
-        data = request.get_json()
-        if not data:
+        data = request.get_json(silent=True)
+        if not data or not isinstance(data, dict):
             _log_request(endpoint, {}, 400, error_message="Missing request body")
-            return _create_error_response("Request body is required")
+            return _create_error_response("A JSON object is required as the request body")
 
         access_token = data.get('access_token')
-        if not access_token:
+        if not access_token or not isinstance(access_token, str):
             _log_request(endpoint, {}, 400, error_message="Missing access_token")
             return _create_error_response("access_token is required")
 

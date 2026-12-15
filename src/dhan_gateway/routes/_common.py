@@ -3,6 +3,7 @@
 import logging
 import threading
 import time
+from datetime import date, datetime
 from functools import wraps
 from typing import Any, Callable, Optional, Tuple
 
@@ -22,6 +23,13 @@ class ApiError(Exception):
         super().__init__(message)
         self.message = message
         self.status_code = status_code
+
+
+def parse_date(value: str, name: str) -> date:
+    try:
+        return datetime.strptime(value, '%Y-%m-%d').date()
+    except ValueError:
+        raise ApiError(f"{name} must be in YYYY-MM-DD format") from None
 
 
 def require_symbol(symbol: str, options: bool = False) -> str:

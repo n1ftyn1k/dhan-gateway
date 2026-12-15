@@ -54,7 +54,9 @@ Basic auth occupies the `Authorization` header, so behind this proxy clients mus
 curl -u trader:password -H "X-API-Key: $KEY" https://dhan.example.com/api/v1/auth/status
 ```
 
-If your API clients are all on the host or a private network and only the browser page needs remote access, protect and expose just that:
+The same applies to "Try it out" on `/docs`: under **Authorize**, fill in `ApiKeyHeader`, not `BearerToken`.
+
+If your API clients are all on the host or a private network and only the token page needs remote access, protect and expose just that (`/docs` is then not reachable from outside):
 
 ```caddyfile
 dhan.example.com {

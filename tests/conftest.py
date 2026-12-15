@@ -9,6 +9,9 @@ from datetime import datetime, timedelta, timezone
 
 import pyotp
 import pytest
+from flask import request
+
+from tests.contract import check_request, check_response
 
 TEST_API_KEY = "test-gateway-api-key-0123456789abcdef"
 
@@ -33,10 +36,29 @@ os.environ.update({
 
 @pytest.fixture
 def app():
-    """The real application, without the background scheduler."""
+    """The real application, without the background scheduler.
+
+    Every response of a documented route, and every request it accepted, is checked against the
+    OpenAPI document.
+    """
     from dhan_gateway.app import create_app
+    from dhan_gateway.openapi import openapi_path
     app = create_app(start_scheduler=False)
     app.config['TESTING'] = True
+    spec = app.extensions['openapi']
+
+    @app.after_request
+    def check_contract(response):
+        path = openapi_path(request.url_rule.rule) if request.url_rule else None
+        if request.method.lower() in spec['paths'].get(path, {}):
+            check_response(spec, path, request.method, response)
+            if response.status_code == 200:
+                # option_type is the one value accepted in a form the document leaves out (lower case)
+                values = {name: value.upper() if name == 'option_type' else value
+                          for name, value in request.view_args.items()}
+                check_request(spec, path, request.method, values, request.args, request.get_json(silent=True))
+        return response
+
     return app
 
 

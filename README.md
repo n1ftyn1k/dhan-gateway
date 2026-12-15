@@ -86,7 +86,7 @@ X-API-Key: <GATEWAY_API_KEY>
 Authorization: Bearer <GATEWAY_API_KEY>
 ```
 
-The server refuses to start if `GATEWAY_API_KEY` is missing or shorter than 32 characters, or if `FLASK_SECRET_KEY` is missing. The browser page at `/auth/manual` asks for the key once at `/auth/login` and then uses a signed session cookie. That cookie is not accepted on `/api/` routes, expires after 12 hours, and stops working as soon as the API key is changed.
+The server refuses to start if `GATEWAY_API_KEY` is missing or shorter than 32 characters, or if `FLASK_SECRET_KEY` is missing. The browser pages (`/auth/manual` and `/docs`) ask for the key once at `/auth/login` and then use a signed session cookie. That cookie is not accepted on `/api/` routes, expires after 12 hours, and stops working as soon as the API key is changed.
 
 ## Endpoints
 
@@ -98,7 +98,7 @@ The server refuses to start if `GATEWAY_API_KEY` is missing or shorter than 32 c
 | GET | `/api/v1/option-chain/{symbol}/{expiry}` | Option chain for an expiry (`YYYY-MM-DD`) |
 | GET | `/api/v1/expiry-dates/{symbol}` | Available expiries |
 | GET | `/api/v1/underlying-price/{symbol}` | Spot price of the underlying, read from the cached chain (up to `CACHE_OPTION_CHAIN_TTL` old) |
-| GET | `/api/v1/strike-by-delta/{symbol}/{expiry}/{delta}/{CE\|PE}` | Strike closest to a delta. Delta is a decimal, `0 < delta ≤ 1`: `0.3` means "30 delta" (`30` is rejected). The sign is ignored. |
+| GET | `/api/v1/strike-by-delta/{symbol}/{expiry}/{target_delta}/{option_type}` | Strike closest to a delta. `target_delta` is a decimal, `0 < delta ≤ 1`: `0.3` means "30 delta" (`30` is rejected). The sign is ignored. `option_type` is `CE` or `PE`. |
 | GET | `/api/v1/symbols?q=&type=&limit=` | Search the symbols the routes above and below accept. `q` is a prefix of the symbol or name, `type` is `index` or `stock`, `limit` is 1 to 50 (default 50). |
 | GET | `/api/v1/ohlc/daily/{symbol}?from_date=&to_date=` | Daily candles. Defaults: last 30 days. |
 | GET | `/api/v1/ohlc/intraday/{symbol}?interval=&from_date=&to_date=` | Intraday candles (`interval` = 1, 5, 15, 25 or 60 minutes). Default: today. Max 90 days per request. |
@@ -107,7 +107,9 @@ The server refuses to start if `GATEWAY_API_KEY` is missing or shorter than 32 c
 | POST | `/api/v1/auth/test-renewal` | Generate a new token now via TOTP + PIN |
 | POST | `/api/v1/auth/manual-token` | Store a token you generated on web.dhan.co |
 | POST | `/api/v1/auth/validate-token` | Check a token against Dhan without storing it |
-| POST | `/api/v1/auth/initiate-oauth`, `/complete-oauth`, `/refresh-token` | API key & secret consent flow |
+| POST | `/api/v1/auth/initiate-oauth` | API key & secret consent flow: start it |
+| POST | `/api/v1/auth/complete-oauth` | API key & secret consent flow: finish it with the `tokenId` from the redirect |
+| POST | `/api/v1/auth/refresh-token` | Start a consent flow regardless of the current token |
 | POST | `/api/v1/auth/test-notification` | Send a test message on all notification channels |
 | POST | `/api/v1/auth/send-token-reminder` | Send the token reminder now |
 | GET | `/auth/manual` | Browser page: token status, countdown, manual login flow |
@@ -116,8 +118,12 @@ The server refuses to start if `GATEWAY_API_KEY` is missing or shorter than 32 c
 | GET | `/auth/initiate` | Start Dhan's API key & secret consent flow (redirects to Dhan's login) |
 | GET | `/auth/callback` | Redirect target for that flow. Register `<SERVICE_PUBLIC_URL>/auth/callback` as the redirect URL on Dhan. Only accepted in the browser session that called `/auth/initiate`. |
 | GET | `/metrics` | JSON service metrics, including token state (API key required) |
-| GET | `/health`, `/ready`, `/liveness` | Probes (no key, read-only, nothing about the token or account) |
+| GET | `/health` | Database and cache health (no key, read-only, nothing about the token or account) |
+| GET | `/ready` | Readiness probe (no key) |
+| GET | `/liveness` | Liveness probe (no key) |
 | GET | `/` | Service info and endpoint index |
+| GET | `/docs` | Swagger UI: browse and try the API ([details](#api-documentation)) |
+| GET | `/openapi.json` | OpenAPI 3.1 document, for client generators |
 
 Dates are `YYYY-MM-DD` and **both ends of a range are inclusive**: `from_date=2026-12-01&to_date=2026-12-10` returns candles for the 1st through the 10th. (Dhan's own daily API excludes the end date; the gateway adjusts for that.) Ranges that include today are cached for `CACHE_OPTION_CHAIN_TTL` seconds, closed ranges for `CACHE_OHLC_TTL`.
 
@@ -148,6 +154,17 @@ curl -H "X-API-Key: $KEY" "http://127.0.0.1:5003/api/v1/symbols?q=bank&type=inde
 `source` is `fallback` when the gateway is running on the four built-in indices.
 
 Errors are `{"success": false, "error": "..."}` with status 400 (bad input), 401 (missing/wrong gateway key), 404 (unknown symbol or route), 429 (Dhan's daily data-API cap is used up; `Retry-After` gives the seconds until it resets), 503 (the gateway has no valid Dhan token) or 500 (upstream or internal failure).
+
+### API documentation
+
+Open `http://127.0.0.1:5003/docs` in a browser and sign in with the gateway API key. The session only lets you read the docs: to use "Try it out", enter the key under **Authorize** as well. It stays in the page's memory and is gone after a reload. Swagger UI itself is loaded from the jsDelivr CDN, pinned by version and hash, so the page needs internet access in the browser.
+
+`/openapi.json` describes every route above except the browser pages. Use it to generate a client in another language:
+
+```bash
+curl -s -H "X-API-Key: $KEY" http://127.0.0.1:5003/openapi.json -o dhan-gateway.json
+npx openapi-typescript dhan-gateway.json -o dhan-gateway.d.ts
+```
 
 ## The `dhan-token` CLI
 

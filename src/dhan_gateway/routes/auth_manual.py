@@ -66,7 +66,7 @@ LOGIN_PAGE = """
     <div class="card">
         <h1>dhan-gateway</h1>
         {% if error %}<div class="error">{{ error }}</div>{% endif %}
-        <form method="post" action="/auth/login">
+        <form method="post">
             <input type="password" name="api_key" placeholder="Gateway API key" autocomplete="off" autofocus required>
             <button type="submit">Sign in</button>
         </form>
@@ -483,7 +483,7 @@ def login():
             session.clear()
             session[SESSION_FLAG] = session_proof()
             session.permanent = True
-            return redirect('/auth/manual')
+            return redirect('/docs' if request.args.get('next') == '/docs' else '/auth/manual')
         logger.warning("Failed browser login attempt")
         return render_template_string(LOGIN_PAGE, error="Invalid API key"), 401
     return render_template_string(LOGIN_PAGE, error=None)

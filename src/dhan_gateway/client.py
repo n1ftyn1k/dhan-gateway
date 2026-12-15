@@ -12,7 +12,7 @@ GET and returns the `data` object of the gateway's response.
 
 import os
 from datetime import date, datetime
-from typing import Any, TypedDict
+from typing import Any, NotRequired, TypedDict
 from urllib.parse import quote, urlsplit
 
 import requests
@@ -33,6 +33,7 @@ __all__ = [
     "OptionQuote",
     "RateLimitedError",
     "StrikeByDelta",
+    "StrikeDetails",
     "StrikeRow",
     "SymbolInfo",
     "SymbolSearch",
@@ -101,7 +102,7 @@ class NoTokenError(GatewayUnavailableError):
     """503: the gateway has no valid Dhan access token."""
 
 
-class OptionQuote(TypedDict, total=False):
+class OptionQuote(TypedDict):
     delta: float
     gamma: float
     theta: float
@@ -126,12 +127,24 @@ class StrikeRow(TypedDict):
     pe: OptionQuote
 
 
-class OptionChain(TypedDict, total=False):
+class OptionChain(TypedDict):
     underlying_price: float
     option_chain: list[StrikeRow]
     symbol: str
     expiry: str
     timestamp: str
+
+
+class StrikeDetails(TypedDict):
+    strike_price: float
+    actual_delta: float
+    gamma: float
+    theta: float
+    vega: float
+    last_price: float
+    implied_volatility: float
+    open_interest: int
+    volume: int
 
 
 class StrikeByDelta(TypedDict):
@@ -141,7 +154,7 @@ class StrikeByDelta(TypedDict):
     option_type: str
     strike_price: float
     underlying_price: float | None
-    details: dict[str, Any]
+    details: StrikeDetails
 
 
 class ExpiryDates(TypedDict):
@@ -172,14 +185,14 @@ class Ohlc(TypedDict):
     data: list[Candle]
 
 
-class TokenStatus(TypedDict, total=False):
+class TokenStatus(TypedDict):
     has_token: bool
     is_valid: bool
     expires_at: str | None
     minutes_until_expiry: int | None
     requires_refresh: bool
-    auth_method: str
-    client_id: str
+    auth_method: NotRequired[str]
+    client_id: NotRequired[str]
     last_renewed_at: str | None
     renewal_count: int
     last_renewal_result: str | None
@@ -187,7 +200,7 @@ class TokenStatus(TypedDict, total=False):
     recommendations: list[str]
 
 
-class SymbolInfo(TypedDict, total=False):
+class SymbolInfo(TypedDict):
     symbol: str
     name: str
     type: str
