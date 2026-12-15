@@ -12,6 +12,7 @@ from dhan_gateway.dhanhq_client import dhanhq_client
 from dhan_gateway.openapi import OPERATIONS, openapi_path
 from dhan_gateway.routes import auth as auth_routes
 from dhan_gateway.routes import health as health_routes
+from dhan_gateway.routes.docs import SWAGGER_UI
 from tests.conftest import TEST_API_KEY
 from tests.contract import check_response
 from tests.test_market_routes import FakeUpstream
@@ -119,6 +120,37 @@ class TestResponsesMatch:
         assert resp.status_code == 200, resp.get_json()
         assert "eyJ.x.y" not in resp.get_data(as_text=True)
 
+    @pytest.mark.parametrize("route,results,status", [
+        ("manual-token", {"validate_token": (False, {"error": "Invalid or expired token"})}, 400),
+        ("manual-token", {"validate_token": (True, {}), "save_manual_token": False}, 500),
+        ("initiate-oauth", {"initiate_oauth_flow": {"success": False, "error": "e"}}, 400),
+        ("complete-oauth", {"complete_oauth_flow": {"success": False, "error": "e"}}, 400),
+        ("refresh-token", {"force_refresh": {"success": False, "method": "no_oauth_config", "message": "m"}}, 400),
+        ("test-renewal", {"renew_token": {"success": False, "terminal": True, "error": "e"}}, 400),
+        ("test-renewal", {"renew_token": {"success": False, "terminal": False, "error": "e"}}, 500),
+        ("test-notification", {}, 500),
+        ("send-token-reminder", {"get_status": {}}, 500),
+    ])
+    def test_post_failures(self, client, auth_headers, monkeypatch, route, results, status):
+        fake = SimpleNamespace(**{name: lambda *args, _result=result: _result for name, result in results.items()})
+        monkeypatch.setattr(auth_routes, "token_manager", fake)
+        monkeypatch.setattr(auth_routes, "send_test_notification", lambda: False)
+        monkeypatch.setattr(auth_routes, "send_token_refresh_reminder", lambda status: False)
+        resp = client.post(f"/api/v1/auth/{route}", headers=auth_headers, json=self.POSTS[route][0])
+        assert resp.status_code == status
+
+    @pytest.mark.parametrize("route", ["status", *POSTS])
+    def test_unexpected_auth_errors(self, client, auth_headers, monkeypatch, route):
+        def broken(*args):
+            raise RuntimeError("internal-detail-xyz")
+
+        for name in ("token_manager", "send_test_notification", "send_token_refresh_reminder"):
+            monkeypatch.setattr(auth_routes, name, broken)  # token_manager.<anything> raises AttributeError
+        method, body = ("GET", None) if route == "status" else ("POST", self.POSTS[route][0])
+        resp = client.open(f"/api/v1/auth/{route}", method=method, headers=auth_headers, json=body)
+        assert resp.status_code == 500
+        assert "internal-detail-xyz" not in resp.get_data(as_text=True)
+
     def test_every_operation_has_a_success_case(self, app, spec):
         urls = [("GET", url.split("?")[0]) for url in MARKET_URLS + OTHER_URLS]
         urls += [("POST", f"/api/v1/auth/{route}") for route in self.POSTS]
@@ -155,6 +187,106 @@ class TestResponsesMatch:
             check_response(spec, path, "GET", SimpleNamespace(status_code=200, get_json=lambda: {**body, **change}))
 
 
+class TestRequestsMatch:
+    """What the document promises to accept is accepted, and what it rules out is a 400."""
+
+    @staticmethod
+    def _query_cases(spec):
+        """(url, parameter, documented values, undocumented values) for every constrained query parameter."""
+        for url in MARKET_URLS:
+            base, _, query = url.partition("?")
+            fixed = dict(pair.split("=") for pair in query.split("&") if pair)
+            path = next(p for p in spec["paths"] if re.fullmatch(re.sub(r"{\w+}", "[^/]+", p), base))
+            for parameter in spec["paths"][path]["get"]["parameters"]:
+                schema = parameter["schema"]
+                if parameter["in"] != "query" or not (set(schema) & {"enum", "maximum", "format"}):
+                    continue
+                if "enum" in schema:
+                    good, bad = schema["enum"], ["2", "x"]
+                elif "maximum" in schema:
+                    good, bad = [schema["minimum"], schema["maximum"]], [schema["minimum"] - 1, schema["maximum"] + 1]
+                else:
+                    good, bad = ["2026-12-01"], ["01-12-2026", "x"]
+                yield base, fixed, parameter, good, bad
+
+    def test_query_parameters(self, client, auth_headers, upstream, spec):
+        checked = 0
+        for base, fixed, parameter, good, bad in self._query_cases(spec):
+            name, dates = parameter["name"], {}
+            if name in ("from_date", "to_date"):
+                dates = {"from_date": "2026-12-01", "to_date": "2026-12-01"}
+
+            def get(params, url=base):
+                return client.get(url, headers=auth_headers, query_string=params)
+
+            for value in good:
+                assert get({**fixed, **dates, name: value}).status_code == 200, (base, name, value)
+            for value in bad:
+                assert get({**fixed, **dates, name: value}).status_code == 400, (base, name, value)
+            without = get({key: value for key, value in fixed.items() if key != name})
+            assert without.status_code == (400 if parameter["required"] else 200), (base, name)
+            if "default" in parameter["schema"]:
+                explicit = get({**fixed, name: parameter["schema"]["default"]})
+                assert without.get_json()["data"] == explicit.get_json()["data"]
+            checked += 1
+        assert checked == 8
+
+    @pytest.mark.parametrize("option_type", ["CE", "PE"])
+    def test_documented_option_types(self, client, auth_headers, upstream, spec, option_type):
+        parameters = spec["paths"]["/api/v1/strike-by-delta/{symbol}/{expiry}/{target_delta}/{option_type}"]["get"][
+            "parameters"]
+        assert next(p for p in parameters if p["name"] == "option_type")["schema"]["enum"] == ["CE", "PE"]
+        url = f"/api/v1/strike-by-delta/NIFTY/2026-12-29/0.3/{option_type}"
+        assert client.get(url, headers=auth_headers).status_code == 200
+
+    @pytest.mark.parametrize("url", [
+        "/api/v1/option-chain/NIFTY/not-a-date",
+        "/api/v1/option-chain/NIFTY/29-12-2026",
+        "/api/v1/strike-by-delta/NIFTY/2026-13-01/0.3/CE",
+    ])
+    def test_bad_expiry_is_400_without_an_upstream_call(self, client, auth_headers, monkeypatch, url):
+        upstream = FakeUpstream()
+        monkeypatch.setattr(dhanhq_client, "_make_request", upstream)
+        assert client.get(url, headers=auth_headers).status_code == 400
+        assert upstream.calls == []
+
+    @pytest.mark.parametrize("route,field", [
+        ("manual-token", "access_token"), ("validate-token", "access_token"), ("complete-oauth", "token_id"),
+    ])
+    @pytest.mark.parametrize("body", ["", "{", "[]", "[1]", "{}", '{"%s": 123}', '{"%s": ""}'])
+    def test_bad_bodies_are_400(self, client, auth_headers, route, field, body):
+        resp = client.post(f"/api/v1/auth/{route}", headers=auth_headers, content_type="application/json",
+                           data=body.replace("%s", field))
+        assert resp.status_code == 400
+
+
+class TestNullsFromDhan:
+    """Dhan may send null where it has no value: it reads as 0, like a missing field."""
+
+    @pytest.fixture
+    def nulls(self, monkeypatch):
+        cache_manager.clear_all_dhanhq()
+        leg = {"greeks": {"delta": 0.3, "gamma": None}, "last_price": None, "oi": None, "security_id": None}
+        chain = {"data": {"last_price": None, "oc": {
+            "24000.0": {"ce": leg, "pe": None}, "24100.0": {"ce": {"greeks": None}, "pe": {}}}}}
+        monkeypatch.setattr(dhanhq_client, "_make_request", lambda endpoint, data=None: (
+            {"data": ["2026-12-29"]} if endpoint.endswith("expirylist") else chain))
+        yield
+        cache_manager.clear_all_dhanhq()
+
+    def test_option_routes_answer(self, client, auth_headers, nulls):
+        def data(path):
+            resp = client.get(f"/api/v1/{path}", headers=auth_headers)
+            assert resp.status_code == 200
+            return resp.get_json()["data"]
+
+        chain = data("option-chain/NIFTY")
+        assert len(chain["option_chain"]) == 2
+        assert (chain["underlying_price"], chain["option_chain"][0]["ce"]["openInterest"]) == (0, 0)
+        assert data("underlying-price/NIFTY")["price"] == 0
+        assert data("strike-by-delta/NIFTY/2026-12-29/0.3/CE")["details"]["gamma"] == 0
+
+
 class TestAccess:
     def test_document_needs_authentication(self, client):
         resp = client.get("/openapi.json")
@@ -187,9 +319,10 @@ class TestAccess:
         for tag in re.findall(r"<(?:script|link)[^>]*https://[^>]*>", page):
             assert re.search(r'integrity="sha384-[A-Za-z0-9+/]{64}"', tag) and 'crossorigin="anonymous"' in tag
 
-        policy = resp.headers["Content-Security-Policy"]
+        assert "persistAuthorization" not in page  # the key must not end up in localStorage
+
         nonce = re.search(r'<script nonce="([^"]+)"', page).group(1)
-        assert f"'nonce-{nonce}'" in policy
-        assert "default-src 'none'" in policy and "connect-src 'self'" in policy and "frame-ancestors 'none'" in policy
-        assert "unsafe-inline" not in policy.split("script-src")[1].split(";")[0]
+        assert resp.headers["Content-Security-Policy"] == (
+            f"default-src 'none'; script-src {SWAGGER_UI} 'nonce-{nonce}'; style-src {SWAGGER_UI} 'unsafe-inline'; "
+            "img-src 'self' data:; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'")
         assert nonce not in client.get("/docs", headers=auth_headers).get_data(as_text=True)

@@ -14,7 +14,7 @@ from flask import Blueprint, g, request
 from dhan_gateway.cache_manager import cache_ohlc_data, get_cached_ohlc_data
 from dhan_gateway.config import get_config
 from dhan_gateway.dhanhq_client import dhanhq_client
-from dhan_gateway.routes._common import ApiError, api_endpoint, require_symbol
+from dhan_gateway.routes._common import ApiError, api_endpoint, parse_date, require_symbol
 
 # Setup logging
 logger = logging.getLogger(__name__)
@@ -35,13 +35,6 @@ def _today() -> date:
     return datetime.now(ZoneInfo(config.TIMEZONE)).date()
 
 
-def _parse_date(value: str, name: str) -> date:
-    try:
-        return datetime.strptime(value, '%Y-%m-%d').date()
-    except ValueError:
-        raise ApiError(f"{name} must be in YYYY-MM-DD format") from None
-
-
 def _ohlc(symbol: str, interval: str, from_date: str, to_date: str) -> Dict[str, Any]:
     """Validate, read through the cache and build the response for all OHLC routes.
 
@@ -52,7 +45,7 @@ def _ohlc(symbol: str, interval: str, from_date: str, to_date: str) -> Dict[str,
     if interval != DAILY and interval not in INTRADAY_INTERVALS:
         raise ApiError("interval must be one of: 1, 5, 15, 25, 60 (minutes)")
 
-    start, end = _parse_date(from_date, 'from_date'), _parse_date(to_date, 'to_date')
+    start, end = parse_date(from_date, 'from_date'), parse_date(to_date, 'to_date')
     if start > end:
         raise ApiError("from_date must not be after to_date")
     if interval != DAILY and (end - start).days > MAX_INTRADAY_DAYS:

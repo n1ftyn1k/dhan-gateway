@@ -4,7 +4,7 @@ Paths and methods come from the Flask URL map, response shapes from TypedDicts:
 the ones `dhan_gateway.client` already publishes, plus the server-only ones
 below. `OPERATIONS` adds what neither can say (summaries, query parameters,
 error statuses). A JSON route missing from it raises KeyError at startup, and
-the test suite checks every response against the document.
+the test suite checks requests and responses against the document.
 """
 
 import re
@@ -265,7 +265,7 @@ OPERATIONS = {
     'option_chain.get_strike_by_delta': Operation(
         'option_chain', 'Strike whose delta is closest to a target', StrikeByDelta, _OPTION_ERRORS),
     'option_chain.get_expiry_dates': Operation(
-        'option_chain', 'Available expiry dates, nearest first', ExpiryDates, _OPTION_ERRORS),
+        'option_chain', 'Available expiry dates', ExpiryDates, _OPTION_ERRORS),
     'option_chain.get_underlying_price': Operation(
         'option_chain', 'Spot price of the underlying', UnderlyingPrice, _OPTION_ERRORS,
         description='Read from the cached option chain, so it can be up to CACHE_OPTION_CHAIN_TTL seconds old.'),
@@ -298,7 +298,7 @@ OPERATIONS = {
     'auth.save_manual_token': Operation(
         'authentication', 'Store a token you generated on web.dhan.co', SavedToken, (400, 500), 'plain',
         body=ManualTokenRequest, description='The token is checked against Dhan first. `expires_hours` (default 24) is '
-        'only used when the token carries no readable expiry.'),
+        'must be positive and is only used when the token carries no readable expiry.'),
     'auth.test_renewal': Operation(
         'authentication', 'Generate a new token now via TOTP + PIN', RenewedToken, (400, 500), 'plain',
         description='Replaces the active token: Dhan invalidates the previous one. Dhan allows one generation every '
@@ -383,7 +383,7 @@ def _success_schema(operation: Operation, schemas: dict[str, Any]) -> dict[str, 
         return data
     properties = {'success': {'type': 'boolean'}, 'data': data, 'timestamp': {'type': 'number'}}
     if operation.envelope == 'cached':
-        properties['cache_hit'] = {'type': 'boolean', 'description': 'Served without a call to Dhan.'}
+        properties['cache_hit'] = {'type': 'boolean', 'description': "The data came from the gateway's cache."}
     name = f'{operation.data.__name__}Response'
     schemas[name] = _object(properties)
     return _ref(name)

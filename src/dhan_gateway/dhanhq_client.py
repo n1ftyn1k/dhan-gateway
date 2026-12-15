@@ -75,6 +75,30 @@ def pick_strike_by_delta(option_chain: List[Dict[str, Any]], target_delta: float
     return best
 
 
+def _quote(leg: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Map one side of a strike to the gateway's field names; values Dhan omits or sends as null become 0."""
+    leg = leg or {}
+    greeks = leg.get("greeks") or {}
+    return {
+        "delta": greeks.get("delta") or 0,
+        "gamma": greeks.get("gamma") or 0,
+        "theta": greeks.get("theta") or 0,
+        "vega": greeks.get("vega") or 0,
+        "lastPrice": leg.get("last_price") or 0,
+        "averagePrice": leg.get("average_price") or 0,
+        "impliedVolatility": leg.get("implied_volatility") or 0,
+        "openInterest": leg.get("oi") or 0,
+        "previousOpenInterest": leg.get("previous_oi") or 0,
+        "previousVolume": leg.get("previous_volume") or 0,
+        "volume": leg.get("volume") or 0,
+        "securityId": leg.get("security_id"),
+        "topBidPrice": leg.get("top_bid_price") or 0,
+        "topBidQuantity": leg.get("top_bid_quantity") or 0,
+        "topAskPrice": leg.get("top_ask_price") or 0,
+        "topAskQuantity": leg.get("top_ask_quantity") or 0,
+    }
+
+
 class DhanHQClient:
     """
     DhanHQ API client with automatic token management and rate limiting.
@@ -316,7 +340,7 @@ class DhanHQClient:
             option_data = response["data"]
 
             # Extract underlying price
-            underlying_price = option_data.get("last_price", 0)
+            underlying_price = option_data.get("last_price") or 0
 
             # Extract option chain
             raw_option_chain = option_data.get("oc", {})
@@ -330,53 +354,10 @@ class DhanHQClient:
                 try:
                     strike_price = float(strike_key)
 
-                    # Extract CE data
-                    ce_data = strike_data.get("ce", {})
-                    ce_greeks = ce_data.get("greeks", {})
-
-                    # Extract PE data
-                    pe_data = strike_data.get("pe", {})
-                    pe_greeks = pe_data.get("greeks", {})
-
-                    # Create standardized format
                     option_entry = {
                         "strikePrice": strike_price,
-                        "ce": {
-                            "delta": ce_greeks.get("delta", 0),
-                            "gamma": ce_greeks.get("gamma", 0),
-                            "theta": ce_greeks.get("theta", 0),
-                            "vega": ce_greeks.get("vega", 0),
-                            "lastPrice": ce_data.get("last_price", 0),
-                            "averagePrice": ce_data.get("average_price", 0),
-                            "impliedVolatility": ce_data.get("implied_volatility", 0),
-                            "openInterest": ce_data.get("oi", 0),
-                            "previousOpenInterest": ce_data.get("previous_oi", 0),
-                            "previousVolume": ce_data.get("previous_volume", 0),
-                            "volume": ce_data.get("volume", 0),
-                            "securityId": ce_data.get("security_id"),
-                            "topBidPrice": ce_data.get("top_bid_price", 0),
-                            "topBidQuantity": ce_data.get("top_bid_quantity", 0),
-                            "topAskPrice": ce_data.get("top_ask_price", 0),
-                            "topAskQuantity": ce_data.get("top_ask_quantity", 0)
-                        },
-                        "pe": {
-                            "delta": pe_greeks.get("delta", 0),
-                            "gamma": pe_greeks.get("gamma", 0),
-                            "theta": pe_greeks.get("theta", 0),
-                            "vega": pe_greeks.get("vega", 0),
-                            "lastPrice": pe_data.get("last_price", 0),
-                            "averagePrice": pe_data.get("average_price", 0),
-                            "impliedVolatility": pe_data.get("implied_volatility", 0),
-                            "openInterest": pe_data.get("oi", 0),
-                            "previousOpenInterest": pe_data.get("previous_oi", 0),
-                            "previousVolume": pe_data.get("previous_volume", 0),
-                            "volume": pe_data.get("volume", 0),
-                            "securityId": pe_data.get("security_id"),
-                            "topBidPrice": pe_data.get("top_bid_price", 0),
-                            "topBidQuantity": pe_data.get("top_bid_quantity", 0),
-                            "topAskPrice": pe_data.get("top_ask_price", 0),
-                            "topAskQuantity": pe_data.get("top_ask_quantity", 0)
-                        }
+                        "ce": _quote(strike_data.get("ce")),
+                        "pe": _quote(strike_data.get("pe")),
                     }
 
                     option_chain.append(option_entry)

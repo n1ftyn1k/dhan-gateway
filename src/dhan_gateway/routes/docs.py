@@ -31,7 +31,7 @@ DOCS_PAGE = """
     <div id="swagger-ui"></div>
     <script src="{{ base }}swagger-ui-bundle.js" integrity="{{ js_hash }}" crossorigin="anonymous"></script>
     <script nonce="{{ nonce }}">
-        SwaggerUIBundle({ url: '/openapi.json', dom_id: '#swagger-ui', deepLinking: true, validatorUrl: null });
+        SwaggerUIBundle({ url: 'openapi.json', dom_id: '#swagger-ui', deepLinking: true, validatorUrl: null });
     </script>
 </body>
 </html>

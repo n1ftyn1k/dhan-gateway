@@ -15,6 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The endpoint index at `/` is generated from the OpenAPI document: path parameters carry their real names, and `api_docs` points to `/docs`.
+- `OptionChain`, `OptionQuote`, `SymbolInfo` and `TokenStatus` in `dhan_gateway.client` mark the fields the gateway always returns as required.
+
+### Fixed
+
+- An expiry that is not a `YYYY-MM-DD` date is now a 400. It used to be sent to Dhan, retried, and returned as a 500.
+- A missing or malformed JSON body on the `/api/v1/auth/` routes is now a 400 (was a 500).
+- A `null` in Dhan's option chain is read as 0, like a missing field. It used to reach clients as `null`, or fail the request with a 500.
 
 ## [0.2.0] - 2026-12-15
 
