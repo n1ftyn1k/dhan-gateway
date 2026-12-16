@@ -6,6 +6,7 @@ from tests.conftest import TEST_API_KEY
 PROTECTED = [
     "/",
     "/metrics",
+    "/metrics/prometheus",
     "/api/v1/auth/status",
     "/api/v1/option-chain/NIFTY",
     "/api/v1/ohlc/daily/NIFTY",

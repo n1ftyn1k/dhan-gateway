@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `GET /openapi.json`: an OpenAPI 3.1 document generated from the routes, for client generators, and Swagger UI at `GET /docs`. Both need the API key or a browser session from `/auth/login`.
+- `GET /metrics/prometheus`: metrics in the Prometheus text format. Requests to Dhan by endpoint and status with their duration, cache hits and misses, rate-limiter waits and daily cap, token expiry, and the count and time of renewals by outcome. Needs the API key. Scrape configuration and alert rules are in [docs/monitoring.md](docs/monitoring.md). Adds `prometheus-client` (no dependencies of its own) to the core install. (#4)
 - `StrikeDetails`: a type for the `details` of `GatewayClient.strike_by_delta()`.
 
 ### Changed

@@ -135,7 +135,7 @@ Note: systemd's `EnvironmentFile` does not strip inline comments; keep comments 
 
 | Task | How |
 | --- | --- |
-| Is it healthy? | `GET /health` (no key). `GET /metrics` with the key for cache/db/token detail. |
+| Is it healthy? | `GET /health` (no key). `GET /metrics` with the key for cache/db/token detail. Prometheus and alerts: [monitoring.md](monitoring.md). |
 | Is the token valid? | `dhan-token status` or `GET /api/v1/auth/status` |
 | Force a new token | `dhan-token renew` or `POST /api/v1/auth/test-renewal` |
 | Test notifications | `POST /api/v1/auth/test-notification` |

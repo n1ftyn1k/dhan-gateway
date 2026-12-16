@@ -237,7 +237,7 @@ class Operation:
     """What the URL map and the TypedDicts cannot say about a route.
 
     Attributes:
-        data: TypedDict of the 200 body, or of its `data` member when `envelope` is set.
+        data: TypedDict of the 200 body, or of its `data` member when `envelope` is set. `str` is a text/plain body.
         errors: Error statuses besides 401, which every route that needs the API key can return.
         envelope: 'cached' (success, data, cache_hit, timestamp), 'plain' (the same without cache_hit) or None.
         unhealthy: The route answers 503 with the same body shape as its 200.
@@ -325,6 +325,8 @@ OPERATIONS = {
         'monitoring', 'Liveness probe', Liveness, envelope=None),
     'health.get_metrics': Operation(
         'monitoring', 'Service metrics, including token state', Metrics, (500,), None),
+    'health.get_prometheus_metrics': Operation(
+        'monitoring', 'Service metrics in the Prometheus text format', str, (500,), None),
     'root': Operation(
         'monitoring', 'Service info and endpoint index', ServiceInfo, (500,), None),
 }
@@ -392,7 +394,10 @@ def _success_schema(operation: Operation, schemas: dict[str, Any]) -> dict[str, 
 def _operation(endpoint: str, path: str, schemas: dict[str, Any]) -> dict[str, Any]:
     operation = OPERATIONS[endpoint]
     success = _success_schema(operation, schemas)
-    responses = {'200': _json('Success', success)}
+    if operation.data is str:
+        responses = {'200': {'description': 'Success', 'content': {'text/plain': {'schema': success}}}}
+    else:
+        responses = {'200': _json('Success', success)}
     if operation.unhealthy:
         responses['503'] = _json('Not healthy; the body has the same shape.', success)
     open_path = path in OPEN_PATHS

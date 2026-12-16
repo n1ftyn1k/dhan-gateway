@@ -30,6 +30,7 @@ from dhan_gateway.database import (
     save_token,
     update_token_renewal,
 )
+from dhan_gateway.metrics import count_renewal, upstream_request
 from dhan_gateway.ratelimit import bucket_for, limiters
 from dhan_gateway.totp import generate_current_totp
 
@@ -179,7 +180,9 @@ class TokenManager:
             limiters[bucket_for("/profile")].acquire()
             start_time = time.time()
 
-            response = requests.get(url, headers=headers, timeout=10)
+            with upstream_request("/profile") as call:
+                response = requests.get(url, headers=headers, timeout=10)
+                call.status = response.status_code
             response_time_ms = int((time.time() - start_time) * 1000)
 
             # Log the validation attempt
@@ -236,6 +239,7 @@ class TokenManager:
                 return dict(_last_renew_result)
         try:
             _last_renew_result = self._renew_token()
+            count_renewal(_last_renew_result)
             return dict(_last_renew_result)
         finally:
             _renew_lock.release()
@@ -266,7 +270,9 @@ class TokenManager:
 
         try:
             start = time.time()
-            response = requests.post(url, params=params, timeout=15)
+            with upstream_request("/app/generateAccessToken") as call:
+                response = requests.post(url, params=params, timeout=15)
+                call.status = response.status_code
             elapsed_ms = int((time.time() - start) * 1000)
 
             log_api_request(
@@ -498,7 +504,9 @@ class TokenManager:
             params = {'client_id': self.client_id}
 
             start_time = time.time()
-            response = requests.post(url, headers=headers, params=params, timeout=10)
+            with upstream_request("/app/generate-consent") as call:
+                response = requests.post(url, headers=headers, params=params, timeout=10)
+                call.status = response.status_code
             response_time_ms = int((time.time() - start_time) * 1000)
 
             # Log the OAuth initiation attempt
@@ -595,7 +603,9 @@ class TokenManager:
                 try:
                     params = {'tokenId': token_id}
                     start_time = time.time()
-                    response = requests.post(url, headers=base_headers, params=params, timeout=10)
+                    with upstream_request(url.removeprefix('https://auth.dhan.co')) as call:
+                        response = requests.post(url, headers=base_headers, params=params, timeout=10)
+                        call.status = response.status_code
                     response_time_ms = int((time.time() - start_time) * 1000)
                     log_api_request(
                         endpoint=url.replace('https://auth.dhan.co',''),

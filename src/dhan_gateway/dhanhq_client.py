@@ -15,6 +15,7 @@ import requests
 from dhan_gateway.config import get_config
 from dhan_gateway.database import log_api_request
 from dhan_gateway.instruments import instrument_master
+from dhan_gateway.metrics import upstream_request
 from dhan_gateway.ratelimit import DailyLimitExceeded, RateLimiter, bucket_for
 from dhan_gateway.ratelimit import limiters as _shared_limiters
 from dhan_gateway.token_manager import token_manager
@@ -158,10 +159,12 @@ class DhanHQClient:
                 logger.debug(f"DhanHQ API request to {endpoint} (attempt {attempt + 1}/{max_retries})")
                 start_time = time.time()
 
-                if method.upper() == "GET":
-                    response = requests.get(url, headers=headers, params=data, timeout=30)
-                else:
-                    response = requests.post(url, json=data, headers=headers, timeout=30)
+                with upstream_request(endpoint) as call:
+                    if method.upper() == "GET":
+                        response = requests.get(url, headers=headers, params=data, timeout=30)
+                    else:
+                        response = requests.post(url, json=data, headers=headers, timeout=30)
+                    call.status = response.status_code
 
                 response_time_ms = int((time.time() - start_time) * 1000)
 

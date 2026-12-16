@@ -14,6 +14,7 @@ from flask import Blueprint, g, request
 from dhan_gateway.cache_manager import cache_ohlc_data, get_cached_ohlc_data
 from dhan_gateway.config import get_config
 from dhan_gateway.dhanhq_client import dhanhq_client
+from dhan_gateway.metrics import count_cache_lookup
 from dhan_gateway.routes._common import ApiError, api_endpoint, parse_date, require_symbol
 
 # Setup logging
@@ -54,6 +55,7 @@ def _ohlc(symbol: str, interval: str, from_date: str, to_date: str) -> Dict[str,
 
     cache_interval = DAILY if interval == DAILY else f"{interval}min"
     ohlc_data = get_cached_ohlc_data(symbol, cache_interval, from_date, to_date)
+    count_cache_lookup('ohlc', hit=bool(ohlc_data))
     if ohlc_data:
         g.cache_hit = True
     else:

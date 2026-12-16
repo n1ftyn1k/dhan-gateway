@@ -118,6 +118,7 @@ The server refuses to start if `GATEWAY_API_KEY` is missing or shorter than 32 c
 | GET | `/auth/initiate` | Start Dhan's API key & secret consent flow (redirects to Dhan's login) |
 | GET | `/auth/callback` | Redirect target for that flow. Register `<SERVICE_PUBLIC_URL>/auth/callback` as the redirect URL on Dhan. Only accepted in the browser session that called `/auth/initiate`. |
 | GET | `/metrics` | JSON service metrics, including token state (API key required) |
+| GET | `/metrics/prometheus` | The same kind of data for Prometheus: upstream calls, cache hits, rate-limiter waits, token expiry, renewal outcomes ([setup and alerts](docs/monitoring.md)) |
 | GET | `/health` | Database and cache health (no key, read-only, nothing about the token or account) |
 | GET | `/ready` | Readiness probe (no key) |
 | GET | `/liveness` | Liveness probe (no key) |
@@ -290,7 +291,7 @@ This service holds credentials that can generate a trading session for your acco
 
 ## Roadmap
 
-v0.2 candidates: storage plugins, OpenAPI spec, Prometheus metrics, instrument-master symbol resolution, websocket relay, multi-account. Details and good first issues: [docs/ROADMAP.md](docs/ROADMAP.md).
+Next candidates: storage plugins, websocket relay, multi-account. Details and good first issues: [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Contributing
 
