@@ -1,3 +1,3 @@
 """dhan-gateway: self-hosted REST gateway for the DhanHQ v2 API."""
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
