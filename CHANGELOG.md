@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-19
+
 ### Added
 
 - `GET /openapi.json`: an OpenAPI 3.1 document generated from the routes, for client generators, and Swagger UI at `GET /docs`. Both need the API key or a browser session from `/auth/login`.
@@ -77,6 +79,7 @@ First public release.
 - No endpoint, CLI command or log line exposes the access token, PIN, TOTP secret or TOTP codes, at any log level; the access log omits query strings.
 - `/health` is read-only and reports nothing about the token.
 
-[Unreleased]: https://github.com/n1ftyn1k/dhan-gateway/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/n1ftyn1k/dhan-gateway/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/n1ftyn1k/dhan-gateway/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/n1ftyn1k/dhan-gateway/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/n1ftyn1k/dhan-gateway/releases/tag/v0.1.0
