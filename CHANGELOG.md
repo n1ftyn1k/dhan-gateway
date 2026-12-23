@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Python 3.14 and 3.15 are tested and supported.
+
+### Security
+
+- Every response carries `X-Content-Type-Options: nosniff`.
+
 ## [0.3.0] - 2026-12-19
 
 ### Added
