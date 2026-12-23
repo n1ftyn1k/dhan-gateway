@@ -91,6 +91,10 @@ def failing(status, error="boom", headers=None):
     (lambda c: c.symbols(), "/api/v1/symbols", {}),
     (lambda c: c.symbols(q="HDFC", type="stock", limit=5), "/api/v1/symbols",
      {"q": "HDFC", "type": "stock", "limit": "5"}),
+    (lambda c: c.market_status(), "/api/v1/market/status", {}),
+    (lambda c: c.market_day(date(2026, 12, 25)), "/api/v1/market/day/2026-12-25", {}),
+    (lambda c: c.market_holidays(), "/api/v1/market/holidays", {}),
+    (lambda c: c.market_holidays(2027), "/api/v1/market/holidays", {"year": "2027"}),
 ])
 def test_method_request(call, path, params):
     client, session = make()

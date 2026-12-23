@@ -15,6 +15,9 @@ from typing import Any, Literal, NotRequired, TypedDict, Union, get_args, get_or
 from dhan_gateway import __version__
 from dhan_gateway.client import (
     ExpiryDates,
+    MarketDay,
+    MarketHolidays,
+    MarketStatus,
     Ohlc,
     OptionChain,
     StrikeByDelta,
@@ -23,6 +26,7 @@ from dhan_gateway.client import (
     UnderlyingPrice,
 )
 from dhan_gateway.instruments import INDEX, STOCK
+from dhan_gateway.market_calendar import FIRST_DAY, LAST_DAY
 from dhan_gateway.routes.ohlc import DAILY, INTRADAY_INTERVALS, MAX_INTRADAY_DAYS
 from dhan_gateway.routes.symbols import MAX_RESULTS
 from dhan_gateway.security import OPEN_PATHS
@@ -33,6 +37,7 @@ UNDOCUMENTED = frozenset({'static', 'manual_auth', 'docs'})
 TAGS = {
     'option_chain': 'Option chains with greeks, expiries, strike by delta and symbol search.',
     'ohlc_data': 'Daily and intraday candles. Both ends of a date range are inclusive.',
+    'market_calendar': 'NSE/BSE trading days, holidays and session hours, for equity and equity derivatives.',
     'authentication': "State and renewal of the gateway's Dhan access token. The token itself is never returned.",
     'monitoring': 'Container probes (no API key) and service metrics.',
 }
@@ -216,6 +221,8 @@ class Metrics(TypedDict):
 
 DATE = {'type': 'string', 'format': 'date'}
 
+_CALENDAR_YEARS = f'The calendar covers {FIRST_DAY.year} to {LAST_DAY.year}.'
+
 PATH_PARAMETERS = {
     'symbol': ({'type': 'string', 'examples': ['NIFTY']},
                "An index or F&O stock in Dhan's instrument master. Case, spaces, hyphens and underscores are ignored."),
@@ -225,6 +232,7 @@ PATH_PARAMETERS = {
     'option_type': ({'type': 'string', 'enum': ['CE', 'PE']}, 'Call (CE) or put (PE).'),
     'from_date': (DATE, 'First day, inclusive.'),
     'to_date': (DATE, 'Last day, inclusive.'),
+    'day': (DATE, _CALENDAR_YEARS),
 }
 
 
@@ -256,6 +264,11 @@ class Operation:
 _OPTION_ERRORS = (400, 404, 500, 503)
 _OHLC_ERRORS = (400, 404, 429, 500, 503)
 _INTRADAY = f'At most {MAX_INTRADAY_DAYS} days of intraday candles per request.'
+
+_MARKET_HOURS = (
+    'Hours are continuous trading in IST; the pre-open and closing auctions are not included. Since 7 December 2026, '
+    'index contracts stop at 15:30 on their expiry day, before the derivatives close. A day with a special session, '
+    'such as Muhurat trading, is a trading day; its hours are null until the exchanges announce them.')
 
 OPERATIONS = {
     'option_chain.get_option_chain_current_expiry': Operation(
@@ -292,6 +305,16 @@ OPERATIONS = {
         'ohlc_data', 'Candles between two dates', Ohlc, _OHLC_ERRORS, description=_INTRADAY, query=(
             _query('interval', {'type': 'string', 'enum': [DAILY, *INTRADAY_INTERVALS], 'default': DAILY},
                    'Daily candles, or a candle size in minutes.'),
+        )),
+    'market.get_market_status': Operation(
+        'market_calendar', 'Whether the market is open now', MarketStatus, (404, 500), description=_MARKET_HOURS),
+    'market.get_market_day': Operation(
+        'market_calendar', 'Whether the market trades on a date', MarketDay, (400, 404, 500),
+        description=_MARKET_HOURS),
+    'market.get_market_holidays': Operation(
+        'market_calendar', 'Weekday holidays and special sessions of a year', MarketHolidays, (400, 404, 500), query=(
+            _query('year', {'type': 'integer', 'examples': [LAST_DAY.year]},
+                   f'{_CALENDAR_YEARS} Default: the current year.'),
         )),
     'auth.get_token_status': Operation(
         'authentication', 'Token status', TokenStatus, (500,), 'plain'),

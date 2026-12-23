@@ -10,6 +10,7 @@ import logging
 import math
 import os
 import re
+from datetime import date
 from zoneinfo import ZoneInfo
 
 from dotenv import find_dotenv, load_dotenv
@@ -67,6 +68,48 @@ def _number(name: str, default, cast=int, fallback_name: str = None):
         return default
 
 
+_SESSION = re.compile(r'^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})-(\d{2}:\d{2})(?:/(\d{2}:\d{2}))?$')
+
+
+def _date(value: str) -> date:
+    """Parse YYYY-MM-DD only; date.fromisoformat also takes 20270520 and week dates."""
+    if not re.match(r'^\d{4}-\d{2}-\d{2}$', value):
+        raise ValueError
+    return date.fromisoformat(value)
+
+
+def _dates(name: str) -> set:
+    """Read "2027-05-20,2027-06-01"; record the problem and return nothing on a bad value."""
+    try:
+        return {_date(item) for item in _csv(name)}
+    except ValueError:
+        _invalid_settings.append(f"{name} must be comma-separated YYYY-MM-DD dates, got {os.getenv(name)!r}.")
+        return set()
+
+
+def _sessions(name: str) -> dict:
+    """Read "2027-10-29 18:00-19:15/19:25,..." into {date: (open, equity close, derivatives close)}.
+
+    The derivatives close is optional (default: the equity close). A bad value is handled as in _dates.
+    """
+    sessions = {}
+    try:
+        for item in _csv(name):
+            match = _SESSION.match(item)
+            if not match:
+                raise ValueError
+            day, hours = _date(match[1]), (match[2], match[3], match[4] or match[3])
+            if day in sessions or not all(map(_HH_MM.match, hours)) or hours[0] >= min(hours[1:]):
+                raise ValueError
+            sessions[day] = hours
+        return sessions
+    except ValueError:
+        _invalid_settings.append(
+            f"{name} must be comma-separated YYYY-MM-DD HH:MM-HH:MM[/HH:MM] sessions, one per date, "
+            f"got {os.getenv(name)!r}.")
+        return {}
+
+
 class Config:
     """Gateway configuration."""
 
@@ -109,6 +152,10 @@ class Config:
     # Instrument master (Dhan's detailed scrip master CSV; public, no token needed)
     INSTRUMENTS_URL = os.getenv('INSTRUMENTS_URL') or 'https://images.dhan.co/api-data/api-scrip-master-detailed.csv'
     INSTRUMENTS_REFRESH = _bool('INSTRUMENTS_REFRESH', 'true')
+
+    # Market calendar changes announced after this release
+    MARKET_EXTRA_HOLIDAYS = _dates('MARKET_EXTRA_HOLIDAYS')
+    MARKET_EXTRA_SESSIONS = _sessions('MARKET_EXTRA_SESSIONS')  # hours in IST; replaces that day's hours
 
     # Upstream rate limits per Dhan API category (https://docs.dhanhq.co/api/v2/, "Rate Limits").
     # 0 turns a limit off. Dhan allows one option-chain request per 3 s, measured on arrival;

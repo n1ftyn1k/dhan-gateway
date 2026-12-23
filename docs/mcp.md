@@ -84,6 +84,7 @@ Add `--scope user` to make it available in every project. Check it with `claude 
 - "Show the NIFTY option chain for the nearest expiry, 10 strikes either side of ATM."
 - "Which BANKNIFTY expiries are available? Find the 30-delta call and the 25-delta put for the second one."
 - "Compare NIFTY's daily closes for the first two weeks of December 2026."
+- "Is the market open today? When is the next holiday, and does it fall before the next NIFTY expiry?"
 - "Get 15-minute SENSEX candles for today and summarise the session."
 
 ## Tools
@@ -99,6 +100,8 @@ Symbols are any index or F&O stock in Dhan's instrument master (`NIFTY`, `BANKNI
 | `get_ohlc_daily` | `symbol`, `from_date?`, `to_date?` (default: last 30 days) | `/api/v1/ohlc/daily/{symbol}` |
 | `get_ohlc_intraday` | `symbol`, `interval` (`"1"`, `"5"`, `"15"`, `"25"`, `"60"`), `from_date?`, `to_date?` (default: today) | `/api/v1/ohlc/intraday/{symbol}` |
 | `get_ohlc_historical` | `symbol`, `from_date`, `to_date`, `interval?` (`"daily"` or minutes; default `"daily"`) | `/api/v1/ohlc/historical/{symbol}/{from_date}/{to_date}` |
+| `get_market_status` | `day?` (default: now) | `/api/v1/market/status`, or `/api/v1/market/day/{day}` |
+| `get_market_holidays` | `year?` (default: the current year) | `/api/v1/market/holidays` |
 | `get_token_status` | none | `/api/v1/auth/status` (never returns the token) |
 
 Notes:
@@ -129,7 +132,7 @@ Error messages never contain the API key, the request URL or a redirect target.
 ## Security notes
 
 - **The API key is the gateway's master key.** It is passed to the MCP server through the client's configuration file, in plain text. Protect that file like `.env`. The key is sent only in the `X-API-Key` header, only to `DHAN_GATEWAY_URL` (redirects are not followed), and is never logged or returned to the model.
-- **Read-only.** Tools carry the MCP `readOnlyHint` annotation and only issue `GET` requests to the eight endpoints above. Annotations are hints to the client; the guarantee comes from the code, which has no write path.
+- **Read-only.** Tools carry the MCP `readOnlyHint` annotation and only issue `GET` requests to the endpoints above. Annotations are hints to the client; the guarantee comes from the code, which has no write path.
 - **The `streamable-http` transport has no authentication of its own.** Anyone who can reach its port can call every tool with your gateway key behind it. It binds to `127.0.0.1` by default: keep it there, and do not publish it through a reverse proxy or `--host 0.0.0.0` unless something in front of it authenticates every request. Prefer `stdio`.
 - **Use `http://` only on loopback or a private tunnel.** For a remote gateway use its HTTPS URL so the key is not sent in the clear.
 - **Model output is not advice.** An assistant can misread a chain or use stale data (option chains are cached for `CACHE_OPTION_CHAIN_TTL`, 60 s by default). Verify before trading.

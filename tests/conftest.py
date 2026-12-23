@@ -26,6 +26,8 @@ os.environ.update({
     "AUTO_RENEWAL_ENABLED": "false",
     "NOTIFY_CHANNELS": "",
     "CORS_ORIGINS": "",
+    "MARKET_EXTRA_HOLIDAYS": "",
+    "MARKET_EXTRA_SESSIONS": "",
     # Limiters off: tests that exercise them build their own on a fake clock
     "RATE_LIMIT_OPTION_CHAIN_SECONDS": "0",
     "RATE_LIMIT_DATA_PER_SECOND": "0",

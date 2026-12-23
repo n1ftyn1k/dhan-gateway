@@ -47,7 +47,7 @@ Claude Desktop (`claude_desktop_config.json`):
 
 ## Tools
 
-All read-only: `get_option_chain`, `find_strike_by_delta`, `get_expiry_dates`, `get_underlying_price`, `get_ohlc_daily`, `get_ohlc_intraday`, `get_ohlc_historical`, `get_token_status`.
+All read-only: `get_option_chain`, `find_strike_by_delta`, `get_expiry_dates`, `get_underlying_price`, `get_ohlc_daily`, `get_ohlc_intraday`, `get_ohlc_historical`, `get_market_status`, `get_market_holidays`, `get_token_status`.
 
 Tool reference, the `streamable-http` transport and security notes: [docs/mcp.md](https://github.com/n1ftyn1k/dhan-gateway/blob/main/docs/mcp.md).
 
