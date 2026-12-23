@@ -7,12 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-23
+
 ### Added
 
 - Market calendar for NSE/BSE equity and equity derivatives, 2026 and 2027: `GET /api/v1/market/status` (open now?), `/api/v1/market/day/{day}` and `/api/v1/market/holidays`, with holidays, special sessions, session hours and the previous and next trading day. Works without a Dhan token. `MARKET_EXTRA_HOLIDAYS` and `MARKET_EXTRA_SESSIONS` add changes announced between releases.
 - `GatewayClient.market_status()`, `market_day()` and `market_holidays()`.
 - MCP tools `get_market_status` and `get_market_holidays`.
 - Python 3.14 and 3.15 are tested and supported.
+
+### Changed
+
+- The Docker image runs on Python 3.15 (was 3.13). (#31)
 
 ### Security
 
@@ -90,7 +96,8 @@ First public release.
 - No endpoint, CLI command or log line exposes the access token, PIN, TOTP secret or TOTP codes, at any log level; the access log omits query strings.
 - `/health` is read-only and reports nothing about the token.
 
-[Unreleased]: https://github.com/n1ftyn1k/dhan-gateway/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/n1ftyn1k/dhan-gateway/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/n1ftyn1k/dhan-gateway/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/n1ftyn1k/dhan-gateway/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/n1ftyn1k/dhan-gateway/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/n1ftyn1k/dhan-gateway/releases/tag/v0.1.0
