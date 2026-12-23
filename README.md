@@ -103,6 +103,9 @@ The server refuses to start if `GATEWAY_API_KEY` is missing or shorter than 32 c
 | GET | `/api/v1/ohlc/daily/{symbol}?from_date=&to_date=` | Daily candles. Defaults: last 30 days. |
 | GET | `/api/v1/ohlc/intraday/{symbol}?interval=&from_date=&to_date=` | Intraday candles (`interval` = 1, 5, 15, 25 or 60 minutes). Default: today. Max 90 days per request. |
 | GET | `/api/v1/ohlc/historical/{symbol}/{from_date}/{to_date}?interval=` | Candles for a date range (`interval` = `daily` or minutes) |
+| GET | `/api/v1/market/status` | Whether NSE/BSE is open now, today's hours, previous and next trading day ([details](#market-calendar)) |
+| GET | `/api/v1/market/day/{day}` | The same for any date (`YYYY-MM-DD`), without the open/closed flags |
+| GET | `/api/v1/market/holidays?year=` | Weekday holidays and special sessions of a year. Default: the current year. |
 | GET | `/api/v1/auth/status` | Token status (never returns the token) |
 | POST | `/api/v1/auth/test-renewal` | Generate a new token now via TOTP + PIN |
 | POST | `/api/v1/auth/manual-token` | Store a token you generated on web.dhan.co |
@@ -154,7 +157,39 @@ curl -H "X-API-Key: $KEY" "http://127.0.0.1:5003/api/v1/symbols?q=bank&type=inde
 
 `source` is `fallback` when the gateway is running on the four built-in indices.
 
-Errors are `{"success": false, "error": "..."}` with status 400 (bad input), 401 (missing/wrong gateway key), 404 (unknown symbol or route), 429 (Dhan's daily data-API cap is used up; `Retry-After` gives the seconds until it resets), 503 (the gateway has no valid Dhan token) or 500 (upstream or internal failure).
+### Market calendar
+
+The `/market/` routes answer "is the market open?", "is that date a trading day?" and "when is the next one?" for NSE and BSE equity and equity derivatives. Dhan's API has no holiday list for the Indian market, so the gateway ships one for 2026 and 2027, taken from exchange circulars. These routes never call Dhan and work without a Dhan token.
+
+```bash
+curl -H "X-API-Key: $KEY" http://127.0.0.1:5003/api/v1/market/status
+```
+
+```json
+{"success": true, "cache_hit": false, "timestamp": 1798000200.0, "data": {
+  "as_of": "2026-12-23T10:00:00+05:30", "date": "2026-12-23", "is_trading_day": true, "description": null,
+  "equity": {"open": "09:15", "close": "15:30"}, "equity_open": true,
+  "derivatives": {"open": "09:15", "close": "15:45"}, "derivatives_open": true,
+  "previous_trading_day": "2026-12-22", "next_trading_day": "2026-12-24"}}
+```
+
+- Hours are continuous trading in IST, whatever `TIMEZONE` says. The pre-open and closing auctions are not included. The derivatives close follows the 2026 changes: 15:30 until July, 15:40 from 3 August, 15:45 from 7 December.
+- **Index contracts stop at 15:30 on their expiry day** (since 7 December 2026) while the rest of the derivatives segment trades on to 15:45. `derivatives_open` describes the segment, not an expiring contract.
+- From 3 August to 4 December 2026, stocks with derivatives moved to the closing auction at 15:15; `equity` shows the 15:30 close of the other stocks.
+- A day with a special session (Budget Sunday, Muhurat trading) is a trading day. Until the exchanges announce its hours, they are `null`, and so are `equity_open` and `derivatives_open` on that day.
+- A year without data is a 404, never an empty list. `previous_trading_day` and `next_trading_day` are `null` when they would fall outside the calendar. Other segments (currency, commodity) have different holidays and are not covered.
+
+The exchanges can add or move a holiday at short notice. Two settings cover that without waiting for a release (comma-separated, hours in IST, restart to apply):
+
+```bash
+MARKET_EXTRA_HOLIDAYS=2027-05-18
+# date open-close, with /close for derivatives if it differs; one session per date
+MARKET_EXTRA_SESSIONS=2027-05-17 09:15-15:30/15:45,2027-10-29 18:00-19:15
+```
+
+An extra session replaces that day's hours and wins over any holiday, so the first two entries above move a holiday from the 17th to the 18th. Check the exchange circulars before you rely on a date.
+
+Errors are `{"success": false, "error": "..."}` with status 400 (bad input), 401 (missing/wrong gateway key), 404 (unknown symbol or route, or a date outside the market calendar), 429 (Dhan's daily data-API cap is used up; `Retry-After` gives the seconds until it resets), 503 (the gateway has no valid Dhan token) or 500 (upstream or internal failure).
 
 ### API documentation
 
@@ -186,7 +221,7 @@ curl -H "access-token: $(dhan-token get)" https://api.dhan.co/v2/profile
 
 ## Use with Claude / MCP clients
 
-`dhan-gateway-mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server that exposes the gateway's read endpoints (option chain, strike-by-delta, expiries, underlying price, OHLC, token status) as read-only tools for Claude Desktop, Claude Code and other MCP clients. It is a separate, thin process that calls a running gateway over HTTP with the API key, so assistants share the same token, cache and rate limiter.
+`dhan-gateway-mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server that exposes the gateway's read endpoints (option chain, strike-by-delta, expiries, underlying price, OHLC, market calendar, token status) as read-only tools for Claude Desktop, Claude Code and other MCP clients. It is a separate, thin process that calls a running gateway over HTTP with the API key, so assistants share the same token, cache and rate limiter.
 
 ```bash
 claude mcp add dhan-gateway -e DHAN_GATEWAY_API_KEY=<your GATEWAY_API_KEY> -- uvx dhan-gateway-mcp
@@ -210,7 +245,7 @@ with GatewayClient() as gateway:  # reads DHAN_GATEWAY_URL (default http://127.0
     strike = gateway.strike_by_delta("NIFTY", expiry, 0.3, "CE")["strike_price"]
 ```
 
-Methods: `option_chain`, `strike_by_delta`, `expiry_dates`, `underlying_price`, `ohlc_daily`, `ohlc_intraday`, `ohlc_historical`, `token_status`, `symbols` and `health`. Each returns the `data` object of the response, except `health()`, which returns the full `/health` body (also when it reports `unhealthy`); dates can be `datetime.date` or `YYYY-MM-DD` strings. Errors are subclasses of `GatewayError`: `BadRequestError` (400), `AuthenticationError` (401), `NotFoundError` (404), `RateLimitedError` (429, with `retry_after` in seconds), `NoTokenError` (503, no valid Dhan token) and `GatewayUnavailableError` (other 5xx, redirects, connection failures). `symbols()` needs a gateway newer than 0.1.0 and raises `NotFoundError` on older ones.
+Methods: `option_chain`, `strike_by_delta`, `expiry_dates`, `underlying_price`, `ohlc_daily`, `ohlc_intraday`, `ohlc_historical`, `token_status`, `symbols`, `market_status`, `market_day`, `market_holidays` and `health`. Each returns the `data` object of the response, except `health()`, which returns the full `/health` body (also when it reports `unhealthy`); dates can be `datetime.date` or `YYYY-MM-DD` strings. Errors are subclasses of `GatewayError`: `BadRequestError` (400), `AuthenticationError` (401), `NotFoundError` (404), `RateLimitedError` (429, with `retry_after` in seconds), `NoTokenError` (503, no valid Dhan token) and `GatewayUnavailableError` (other 5xx, redirects, connection failures). `symbols()` needs a gateway newer than 0.1.0 and raises `NotFoundError` on older ones; the three `market_` methods need one newer than 0.3.0.
 
 ## Configuration
 
@@ -244,6 +279,8 @@ All configuration is environment variables; `.env` in the working directory is l
 | `RATE_LIMIT_SECONDS` | unset | Deprecated alias of `RATE_LIMIT_OPTION_CHAIN_SECONDS` (logs a warning) |
 | `INSTRUMENTS_REFRESH` | `true` | Download Dhan's instrument list once a day. `false` = never download: use a cached list if there is one, else the four built-in indices |
 | `INSTRUMENTS_URL` | `https://images.dhan.co/api-data/api-scrip-master-detailed.csv` | Where the instrument list comes from (must be Dhan's *detailed* CSV format) |
+| `MARKET_EXTRA_HOLIDAYS` | empty | Holidays announced after this release: comma-separated `YYYY-MM-DD` dates ([details](#market-calendar)) |
+| `MARKET_EXTRA_SESSIONS` | empty | Extra or changed sessions: comma-separated `YYYY-MM-DD HH:MM-HH:MM[/HH:MM]`, in IST; the optional last time is the derivatives close |
 | `DHANHQ_BASE_URL` | `https://api.dhan.co/v2` | Dhan API base URL (e.g. Dhan's sandbox) |
 | `SERVICE_HOST` / `SERVICE_PORT` | `127.0.0.1` / `5003` | Bind address when running `dhan-gateway` directly. Ignored under docker compose, which pins `0.0.0.0:5003` inside the container. |
 | `GATEWAY_HOST_PORT` | `5003` | docker compose only: host port published on `127.0.0.1` |

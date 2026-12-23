@@ -45,7 +45,8 @@ mcp = MCPServer(
     version=__version__,
     instructions=(
         "Read-only Indian index and stock market data from the DhanHQ broker API, served through a self-hosted "
-        "dhan-gateway: option chains with greeks, expiry dates, spot prices and OHLC candles for any index "
+        "dhan-gateway: option chains with greeks, expiry dates, spot prices, OHLC candles and the NSE/BSE market "
+        "calendar. Symbols are any index "
         "(NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, SENSEX, BANKEX, ...) or F&O stock (RELIANCE, HDFCBANK, ...) "
         "in Dhan's instrument master. An unknown symbol returns an error with suggestions. "
         "Dates are YYYY-MM-DD and date ranges include both ends. Data is "
@@ -246,6 +247,31 @@ def get_ohlc_historical(
     Dhan; convert it in Asia/Kolkata), `open`, `high`, `low`, `close` and `volume`.
     """
     return _get(f"/ohlc/historical/{symbol}/{from_date.isoformat()}/{to_date.isoformat()}", {'interval': interval})
+
+
+@mcp.tool(annotations=READ_ONLY)
+def get_market_status(
+    day: Annotated[date | None, Field(description="A date, YYYY-MM-DD. Omit for the status right now.")] = None,
+) -> dict[str, Any]:
+    """Check whether NSE/BSE is open now, or whether it trades on a given date.
+
+    Covers equity and equity derivatives (F&O). Returns `is_trading_day`, `description` (the holiday or
+    special session, if any), the `equity` and `derivatives` hours in IST, `previous_trading_day` and
+    `next_trading_day`. Without `day` it also returns `as_of`, `equity_open` and `derivatives_open`.
+
+    Since 7 December 2026, index contracts stop trading at 15:30 on their expiry day, before the
+    `derivatives` close. Null hours on a trading day mean the exchanges have not announced them yet;
+    a null previous or next trading day is outside the calendar's years.
+    """
+    return _get(f"/market/day/{day.isoformat()}" if day else "/market/status")
+
+
+@mcp.tool(annotations=READ_ONLY)
+def get_market_holidays(
+    year: Annotated[int | None, Field(description="Calendar year. Omit for the current one.")] = None,
+) -> dict[str, Any]:
+    """List the NSE/BSE weekday holidays and special sessions (such as Muhurat trading) of a year."""
+    return _get("/market/holidays", {'year': year} if year is not None else None)
 
 
 @mcp.tool(annotations=READ_ONLY)

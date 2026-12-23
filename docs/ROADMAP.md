@@ -2,7 +2,7 @@
 
 v0.1 is deliberately small: token ownership and renewal, option chain / expiry / OHLC endpoints for four indices, caching, one global rate limiter, notifications. This page lists where it goes next. Nothing here is a promise; priorities follow what users ask for. Open an issue before starting anything large.
 
-Done since v0.1: the **MCP server** (`dhan-gateway-mcp`, read-only tools for AI assistants; see [mcp.md](mcp.md)), the **OpenAPI document** with Swagger UI at `/docs`, and **Prometheus metrics** at `/metrics/prometheus` (see [monitoring.md](monitoring.md)).
+Done since v0.1: the **MCP server** (`dhan-gateway-mcp`, read-only tools for AI assistants; see [mcp.md](mcp.md)), the **OpenAPI document** with Swagger UI at `/docs`, **Prometheus metrics** at `/metrics/prometheus` (see [monitoring.md](monitoring.md)), and the **market calendar** under `/api/v1/market/`.
 
 ## v0.2 candidates
 

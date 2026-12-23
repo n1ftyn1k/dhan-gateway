@@ -32,11 +32,13 @@ def create_app(start_scheduler: bool = True):
 
     from dhan_gateway.cache_manager import cache_manager
     from dhan_gateway.database import init_database, test_database_connection
+    from dhan_gateway.market_calendar import ignored_settings
     from dhan_gateway.openapi import build_spec, endpoint_index
     from dhan_gateway.routes.auth import auth_bp
     from dhan_gateway.routes.auth_manual import manual_auth_bp
     from dhan_gateway.routes.docs import docs_bp
     from dhan_gateway.routes.health import health_bp
+    from dhan_gateway.routes.market import market_bp
     from dhan_gateway.routes.ohlc import ohlc_bp
     from dhan_gateway.routes.option_chain import option_chain_bp
     from dhan_gateway.routes.symbols import symbols_bp
@@ -64,11 +66,15 @@ def create_app(start_scheduler: bool = True):
 
     logger.info(f"Cache backend: {cache_manager.health_check().get('backend')}")
 
+    if ignored := ignored_settings():
+        logger.warning(f"MARKET_EXTRA_* dates outside the market calendar are ignored: {', '.join(ignored)}")
+
     app.before_request(require_api_key)
 
     app.register_blueprint(option_chain_bp)
     app.register_blueprint(ohlc_bp)
     app.register_blueprint(symbols_bp)
+    app.register_blueprint(market_bp)
     app.register_blueprint(auth_bp)
     app.register_blueprint(manual_auth_bp)
     app.register_blueprint(health_bp)

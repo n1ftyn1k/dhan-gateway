@@ -26,12 +26,18 @@ __all__ = [
     "GatewayClient",
     "GatewayError",
     "GatewayUnavailableError",
+    "MarketDay",
+    "MarketHoliday",
+    "MarketHolidays",
+    "MarketHours",
+    "MarketStatus",
     "NoTokenError",
     "NotFoundError",
     "Ohlc",
     "OptionChain",
     "OptionQuote",
     "RateLimitedError",
+    "SpecialSession",
     "StrikeByDelta",
     "StrikeDetails",
     "StrikeRow",
@@ -218,6 +224,47 @@ class SymbolSearch(TypedDict):
     as_of: str | None
 
 
+class MarketHours(TypedDict):
+    """Continuous trading, HH:MM in IST. Both null when closed, or when the hours are not announced yet."""
+    open: str | None
+    close: str | None
+
+
+class MarketDay(TypedDict):
+    date: str
+    is_trading_day: bool
+    description: str | None
+    equity: MarketHours
+    derivatives: MarketHours
+    previous_trading_day: str | None
+    next_trading_day: str | None
+
+
+class MarketStatus(MarketDay):
+    """`equity_open` and `derivatives_open` are null when the day's hours are not announced yet."""
+    as_of: str
+    equity_open: bool | None
+    derivatives_open: bool | None
+
+
+class MarketHoliday(TypedDict):
+    date: str
+    description: str
+
+
+class SpecialSession(TypedDict):
+    date: str
+    description: str
+    equity: MarketHours
+    derivatives: MarketHours
+
+
+class MarketHolidays(TypedDict):
+    year: int
+    holidays: list[MarketHoliday]
+    special_sessions: list[SpecialSession]
+
+
 def _segment(value: Any) -> str:
     """One URL path segment; dates become YYYY-MM-DD and reserved characters are escaped (M&M, INDIA VIX)."""
     text = _text(value)
@@ -349,6 +396,21 @@ class GatewayClient:
             limit: 1 to 50 (the gateway's default is 50).
         """
         return self._get("api/v1/symbols", params={"q": q, "type": type, "limit": limit})
+
+    def market_status(self) -> MarketStatus:
+        """Whether NSE/BSE equity and equity derivatives are open now, with today's hours.
+
+        The three market methods need a gateway newer than 0.3.0; older ones raise NotFoundError.
+        """
+        return self._get("api/v1/market/status")
+
+    def market_day(self, day: DateLike) -> MarketDay:
+        """Whether the market trades on a date, its hours, and the trading days before and after it."""
+        return self._get("api/v1/market/day", day)
+
+    def market_holidays(self, year: int | None = None) -> MarketHolidays:
+        """Weekday holidays and special sessions of a year (default: the current one)."""
+        return self._get("api/v1/market/holidays", params={"year": year})
 
     def health(self) -> dict[str, Any]:
         """The gateway's /health report, also when it says "unhealthy" (HTTP 503): check `status`."""

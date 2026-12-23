@@ -1,6 +1,7 @@
 """The generated OpenAPI document, the /docs page, and their access rules."""
 import json
 import re
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -11,9 +12,11 @@ from openapi_spec_validator import validate
 from dhan_gateway import __version__
 from dhan_gateway.cache_manager import cache_manager
 from dhan_gateway.dhanhq_client import dhanhq_client
+from dhan_gateway.market_calendar import IST
 from dhan_gateway.openapi import OPERATIONS, openapi_path
 from dhan_gateway.routes import auth as auth_routes
 from dhan_gateway.routes import health as health_routes
+from dhan_gateway.routes import market as market_routes
 from dhan_gateway.routes.docs import SWAGGER_UI
 from tests.conftest import TEST_API_KEY
 from tests.contract import check_response
@@ -31,7 +34,8 @@ MARKET_URLS = [
     "/api/v1/ohlc/intraday/NIFTY?interval=5",
     "/api/v1/ohlc/historical/NIFTY/2026-11-01/2026-11-10",
 ]
-OTHER_URLS = ["/", "/health", "/ready", "/liveness", "/metrics", "/metrics/prometheus", "/api/v1/auth/status"]
+OTHER_URLS = ["/", "/health", "/ready", "/liveness", "/metrics", "/metrics/prometheus", "/api/v1/auth/status",
+              "/api/v1/market/status", "/api/v1/market/day/2026-12-25", "/api/v1/market/holidays"]
 
 
 @pytest.fixture
@@ -43,6 +47,7 @@ def spec(client, auth_headers):
 def upstream(monkeypatch):
     cache_manager.clear_all_dhanhq()
     monkeypatch.setattr(dhanhq_client, "_make_request", FakeUpstream())
+    monkeypatch.setattr(market_routes, "_now", lambda: datetime(2026, 12, 23, 10, 0, tzinfo=IST))
     yield
     cache_manager.clear_all_dhanhq()
 

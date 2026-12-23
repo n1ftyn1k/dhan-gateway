@@ -19,6 +19,7 @@ REPO = Path(__file__).resolve().parent.parent
 TOOLS = {
     "get_option_chain", "find_strike_by_delta", "get_expiry_dates", "get_underlying_price",
     "get_ohlc_daily", "get_ohlc_intraday", "get_ohlc_historical", "get_token_status",
+    "get_market_status", "get_market_holidays",
 }
 
 
@@ -104,6 +105,10 @@ def test_lists_exactly_the_read_only_tools():
      {"symbol": "NIFTY", "from_date": "2026-12-01", "to_date": "2026-12-10", "interval": "60"},
      "/ohlc/historical/NIFTY/2026-12-01/2026-12-10", {"interval": "60"}),
     ("get_token_status", None, "/auth/status", None),
+    ("get_market_status", None, "/market/status", None),
+    ("get_market_status", {"day": "2026-12-25"}, "/market/day/2026-12-25", None),
+    ("get_market_holidays", None, "/market/holidays", None),
+    ("get_market_holidays", {"year": 2027}, "/market/holidays", {"year": 2027}),
 ])
 def test_tool_calls_its_gateway_endpoint_and_returns_data(gateway, name, arguments, path, params):
     data = {"answer": name}
