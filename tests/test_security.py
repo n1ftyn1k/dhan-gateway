@@ -46,6 +46,13 @@ def test_api_key_accepted(client, headers):
     assert resp.get_json()["success"] is True
 
 
+@pytest.mark.parametrize("path", [
+    "/liveness", "/", "/api/v1/ohlc/daily/%3Csvg%3E", "/no-such-page", "/auth/login", "/docs",
+])
+def test_browsers_never_guess_the_content_type(client, auth_headers, path):
+    assert client.get(path, headers=auth_headers).headers["X-Content-Type-Options"] == "nosniff"
+
+
 def test_metrics_with_key(client, auth_headers):
     assert client.get("/metrics", headers=auth_headers).status_code == 200
 
