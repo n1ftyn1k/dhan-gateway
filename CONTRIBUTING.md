@@ -22,7 +22,7 @@ ruff check .
 pytest -q
 ```
 
-Both must pass; CI runs them on Python 3.11, 3.12 and 3.13.
+Both must pass; CI runs them on Python 3.11 to 3.15.
 
 - **Tests run offline.** Never call Dhan (or any network service) from a test. Patch `requests`, `smtplib` or `dhanhq_client._make_request`. `tests/conftest.py` points the store at a throwaway SQLite file and disables Redis.
 - New behaviour needs a test. Bug fixes should come with a test that fails without the fix.

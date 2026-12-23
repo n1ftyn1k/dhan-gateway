@@ -120,6 +120,7 @@ def create_app(start_scheduler: bool = True):
 
     @app.after_request
     def after_request(response):
+        response.headers['X-Content-Type-Options'] = 'nosniff'
         start = g.get('request_start_time')
         if start is not None:
             duration = (time.time() - start) * 1000
