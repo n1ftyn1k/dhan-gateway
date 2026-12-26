@@ -294,3 +294,17 @@ def test_main_package_does_not_claim_the_command():
     """Two distributions owning one script: uninstalling either would delete it for both."""
     scripts = tomllib.loads((REPO / "pyproject.toml").read_text())["project"]["scripts"]
     assert "dhan-gateway-mcp" not in scripts
+
+
+class TestDemo:
+    def test_made_up_data_says_so_first(self, gateway):
+        expect(gateway, "/option-chain/NIFTY", body={"success": True, "demo": True, "data": CHAIN})
+        result = json.loads(call("get_option_chain", {"symbol": "NIFTY"}).content[0].text)
+        assert list(result)[0] == "demo"
+        assert result.pop("demo") == ("Demo mode: made-up data from a gateway without a Dhan account. "
+                                      "Tell the user.")
+        assert result == CHAIN
+
+    def test_other_results_are_unchanged(self, gateway):
+        expect(gateway, "/market/status", data={"is_trading_day": True})
+        assert json.loads(call("get_market_status").content[0].text) == {"is_trading_day": True}

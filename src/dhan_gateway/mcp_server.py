@@ -56,6 +56,9 @@ mcp = MCPServer(
 )
 
 
+DEMO_NOTE = "Demo mode: made-up data from a gateway without a Dhan account. Tell the user."
+
+
 def settings() -> tuple[str, str, float]:
     """Read the configuration from the environment.
 
@@ -107,7 +110,8 @@ def _get(path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
     if not isinstance(body, dict):
         body = {}
     if response.ok and body.get('success'):
-        return body.get('data')
+        data = body.get('data')
+        return {'demo': DEMO_NOTE, **data} if body.get('demo') else data
 
     status = response.status_code
     if 300 <= status < 400:
