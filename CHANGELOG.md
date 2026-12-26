@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-26
+
 ### Added
 
 - Past candles for one index option contract, since 2022: `GET /api/v1/past-option/{symbol}/{expiry}/{strike}/{option_type}`, for NIFTY, BANKNIFTY, FINNIFTY and SENSEX, with open interest, the index, implied volatility and greeks. Dhan's own data goes by distance from the market; the gateway follows the contract through it and lists every period without data or trades in `gaps`.
@@ -16,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The in-memory cache holds at most some 64 MB; beyond that the oldest entries make room. Redis is not affected.
+- The README is a short introduction; endpoints, settings, past options and the Python client have their own pages in `docs/`, and the security notes are in `SECURITY.md`. Its links work on PyPI too.
 
 ## [0.5.0] - 2026-12-26
 
@@ -120,6 +123,7 @@ First public release.
 - `/health` is read-only and reports nothing about the token.
 
 [Unreleased]: https://github.com/n1ftyn1k/dhan-gateway/compare/v0.5.0...HEAD
+[0.6.0]: https://github.com/n1ftyn1k/dhan-gateway/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/n1ftyn1k/dhan-gateway/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/n1ftyn1k/dhan-gateway/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/n1ftyn1k/dhan-gateway/compare/v0.2.0...v0.3.0

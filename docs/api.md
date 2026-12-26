@@ -29,7 +29,7 @@ The server refuses to start if `GATEWAY_API_KEY` is missing or shorter than 32 c
 | GET | `/api/v1/ohlc/daily/{symbol}?from_date=&to_date=` | Daily candles. Defaults: last 30 days. |
 | GET | `/api/v1/ohlc/intraday/{symbol}?interval=&from_date=&to_date=` | Intraday candles (`interval` = 1, 5, 15, 25 or 60 minutes). Default: today. `to_date` can be at most 90 days after `from_date`. |
 | GET | `/api/v1/ohlc/historical/{symbol}/{from_date}/{to_date}?interval=` | Candles for a date range (`interval` = `daily` or minutes) |
-| GET | `/api/v1/past-option/{symbol}/{expiry}/{strike}/{option_type}?from_date=&to_date=&interval=` | Past candles with greeks for one index option contract, since 2022. Newer than 0.5.0 ([details](past-options.md)). `interval` = 1, 5, 15 or 60 minutes, default 5. Max 14 days per request. |
+| GET | `/api/v1/past-option/{symbol}/{expiry}/{strike}/{option_type}?from_date=&to_date=&interval=` | Past candles with greeks for one index option contract, since 2022. 0.6.0 and newer ([details](past-options.md)). `interval` = 1, 5, 15 or 60 minutes, default 5. Max 14 days per request. |
 | GET | `/api/v1/market/status` | Whether NSE/BSE is open now, today's hours, previous and next trading day ([details](#market-calendar)) |
 | GET | `/api/v1/market/day/{day}` | The same for any date (`YYYY-MM-DD`), without the open/closed flags |
 | GET | `/api/v1/market/holidays?year=` | Weekday holidays and special sessions of a year. Default: the current year. |
