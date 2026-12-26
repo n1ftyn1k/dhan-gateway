@@ -115,7 +115,7 @@ Symbols are any index or F&O stock in Dhan's instrument master (`NIFTY`, `BANKNI
 | `get_ohlc_daily` | `symbol`, `from_date?`, `to_date?` (default: last 30 days) | `/api/v1/ohlc/daily/{symbol}` |
 | `get_ohlc_intraday` | `symbol`, `interval` (`"1"`, `"5"`, `"15"`, `"25"`, `"60"`), `from_date?`, `to_date?` (default: today) | `/api/v1/ohlc/intraday/{symbol}` |
 | `get_ohlc_historical` | `symbol`, `from_date`, `to_date`, `interval?` (`"daily"` or minutes; default `"daily"`) | `/api/v1/ohlc/historical/{symbol}/{from_date}/{to_date}` |
-| `get_past_option` (newer than 0.5.0) | `symbol` (NIFTY, BANKNIFTY, FINNIFTY or SENSEX), `expiry`, `strike`, `option_type` (`CE`/`PE`), `from_date?`, `to_date?` (default: the last finished day), `interval?` (`"1"`, `"5"`, `"15"`, `"60"`; default `"15"`) | `/api/v1/past-option/{symbol}/{expiry}/{strike}/{option_type}` |
+| `get_past_option` (0.6.0 and newer) | `symbol` (NIFTY, BANKNIFTY, FINNIFTY or SENSEX), `expiry`, `strike`, `option_type` (`CE`/`PE`), `from_date?`, `to_date?` (default: the last finished day), `interval?` (`"1"`, `"5"`, `"15"`, `"60"`; default `"15"`) | `/api/v1/past-option/{symbol}/{expiry}/{strike}/{option_type}` |
 | `get_market_status` | `day?` (default: now) | `/api/v1/market/status`, or `/api/v1/market/day/{day}` |
 | `get_market_holidays` | `year?` (default: the current year) | `/api/v1/market/holidays` |
 | `get_token_status` | none | `/api/v1/auth/status` (never returns the token) |
@@ -163,7 +163,7 @@ One-time setup: on PyPI, add a [pending trusted publisher](https://docs.pypi.org
 
 Each release:
 
-1. In the README, remove "from x.y" remarks that this release makes true; on the other pages, keep "newer than x.y".
+1. In the README, remove "from x.y" remarks that this release makes true. In `docs/`, turn "newer than x.y" into the number of this release.
 2. Bump the four version strings and push the `vX.Y.Z` tag. `release.yml` publishes `dhan-gateway`, then `dhan-gateway-mcp`.
 3. Once both are on PyPI, publish the manifest from the repository root with the registry's [`mcp-publisher`](https://github.com/modelcontextprotocol/registry) CLI:
 

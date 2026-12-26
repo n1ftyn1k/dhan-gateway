@@ -416,7 +416,7 @@ class GatewayClient:
                     interval: int | str | None = None) -> PastOption:
         """Past candles with Greeks for one NIFTY, BANKNIFTY, FINNIFTY or SENSEX contract, since 2022.
 
-        Check `gaps`: Dhan has data only near the market. Needs a gateway newer than 0.5.0; older ones
+        Check `gaps`: Dhan has data only near the market. Needs a gateway of 0.6.0 or newer; older ones
         raise NotFoundError. An uncached fortnight takes the gateway 10 to 45 seconds, and longer while it
         is busy, so this waits at least 180 seconds whatever the client's timeout. The gateway runs two
         such requests at a time and answers more with RateLimitedError.

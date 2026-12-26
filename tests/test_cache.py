@@ -1,6 +1,14 @@
 """In-process cache fallback used when REDIS_URL is not set."""
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+import pytest
+
 from dhan_gateway import cache_manager as cm
 from dhan_gateway.cache_manager import CacheManager, MemoryCache
+from dhan_gateway.routes import _common
+from dhan_gateway.routes._common import cached_fetch
 
 
 def test_falls_back_to_memory_without_redis_url():
@@ -57,3 +65,34 @@ def test_memory_stays_bounded(monkeypatch):
     cache.delete("k2")
     cache.setex("k6", 60, "x" * 30)
     assert cache.keys("*") == ["k4", "k5", "k6"]
+
+
+def test_waiting_requests_take_turns_when_nothing_is_cached():
+    """An empty answer is not cached: whoever waited asks Dhan again, but never at the same time as another."""
+    running, most, lock = 0, 0, threading.Lock()
+
+    def fetch():
+        nonlocal running, most
+        with lock:
+            running += 1
+            most = max(most, running)
+        time.sleep(0.05)
+        with lock:
+            running -= 1
+
+    def request(delay):
+        time.sleep(delay)
+        cached_fetch("option_chain:NIFTY:2026-12-29", lambda: None, fetch, lambda data: None)
+
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(request, (0, 0.01, 0.07, 0.08)))
+    assert most == 1
+
+
+def test_locks_go_when_nobody_needs_them():
+    def fail():
+        raise RuntimeError("Dhan is down")
+
+    with pytest.raises(RuntimeError):
+        cached_fetch("option_chain:SENSEX:2026-12-31", lambda: None, fail, lambda data: None)
+    assert "option_chain:SENSEX:2026-12-31" not in _common._flight_locks

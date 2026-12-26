@@ -179,9 +179,8 @@ def _follow(symbol: str, label: Label, strike: int, option_type: str, day: date,
     load([0])
     while regular and (wanted := _offsets(strike, step, limit, session, at_the_money) - rows.keys()):
         load(sorted(wanted))
-    # The furthest position proves the distance between strikes, if it has rows
-    proven = all(rows.get(offset, True) for offset in (-limit, limit))
-    if not (regular and proven and at_the_money.keys() >= set(minutes)):
+    # A position without rows cannot show that its strike is the expected one
+    if not (regular and all(rows.values()) and at_the_money.keys() >= set(minutes)):
         load(positions)
 
     strikes: dict[int, dict[int, float]] = {}
