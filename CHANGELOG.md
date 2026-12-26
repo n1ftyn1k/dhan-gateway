@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-26
+
 ### Added
 
 - Demo mode: `dhan-gateway --demo` runs the gateway on made-up prices for NIFTY, BANKNIFTY, FINNIFTY and SENSEX, without a Dhan account or any settings. Routes, cache, rate limiter, metrics, API docs, client and MCP server work as usual; token actions answer 403. Responses with made-up data carry `"demo": true`, `GatewayClient` warns once, and MCP results start with a note. A demo does not use the credentials, database, cache or notification settings of a real installation, and no setting can turn a real gateway into a demo.
@@ -107,7 +109,8 @@ First public release.
 - No endpoint, CLI command or log line exposes the access token, PIN, TOTP secret or TOTP codes, at any log level; the access log omits query strings.
 - `/health` is read-only and reports nothing about the token.
 
-[Unreleased]: https://github.com/n1ftyn1k/dhan-gateway/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/n1ftyn1k/dhan-gateway/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/n1ftyn1k/dhan-gateway/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/n1ftyn1k/dhan-gateway/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/n1ftyn1k/dhan-gateway/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/n1ftyn1k/dhan-gateway/compare/v0.1.0...v0.2.0
