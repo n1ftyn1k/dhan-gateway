@@ -192,6 +192,34 @@ class Ohlc(TypedDict):
     data: list[Candle]
 
 
+class PastCandle(Candle):
+    """The volatility (in percent) and the Greeks are null where the price has no valid volatility."""
+    open_interest: int
+    spot: float
+    implied_volatility: float | None
+    delta: float | None
+    gamma: float | None
+    theta: float | None
+    vega: float | None
+
+
+# Not a class: `from` is a keyword
+PastGap = TypedDict("PastGap", {"from": str, "to": str, "reason": str})
+
+
+class PastOption(TypedDict):
+    symbol: str
+    expiry: str
+    strike: int
+    option_type: str
+    interval: str
+    from_date: str
+    to_date: str
+    count: int
+    data: list[PastCandle]
+    gaps: list[PastGap]
+
+
 class TokenStatus(TypedDict):
     has_token: bool
     is_valid: bool

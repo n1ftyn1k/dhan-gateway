@@ -149,6 +149,7 @@ class CacheManager:
         ttl_mapping = {
             "option_chain": config.CACHE_OPTION_CHAIN_TTL,
             "ohlc": config.CACHE_OHLC_TTL,
+            "past_option": config.CACHE_OHLC_TTL,
             "expiry_dates": config.CACHE_EXPIRY_TTL,
             "underlying_price": config.CACHE_UNDERLYING_PRICE_TTL,
             "strike_by_delta": config.CACHE_OPTION_CHAIN_TTL  # Same as option chain

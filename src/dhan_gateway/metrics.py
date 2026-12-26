@@ -43,7 +43,7 @@ TOKEN_LAST_RENEWAL = Gauge(
 for _endpoint in ('/optionchain', '/optionchain/expirylist', '/charts/historical', '/charts/intraday'):
     for _status in (200, 401):
         UPSTREAM_REQUESTS.labels(_endpoint, _status)
-for _type in ('option_chain', 'expiry_dates', 'ohlc', 'underlying_price'):
+for _type in ('option_chain', 'expiry_dates', 'ohlc', 'past_option', 'underlying_price'):
     for _result in ('hit', 'miss'):
         CACHE_LOOKUPS.labels(_type, _result)
 for _outcome in ('success', 'retryable_failure', 'terminal_failure'):
