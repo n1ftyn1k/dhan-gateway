@@ -154,7 +154,7 @@ def create_app(start_scheduler: bool = True):
                 'oauth_configured': token_status.get('oauth_configured', False)
             },
             'supported_symbols': ['NIFTY', 'BANKNIFTY', 'SENSEX', 'FINNIFTY'],
-            'rate_limit': "per DhanHQ API category (option chain, data, quote); see README",
+            'rate_limit': "per DhanHQ API category (option chain, data, quote); see docs/configuration.md",
             'documentation': 'https://github.com/n1ftyn1k/dhan-gateway#readme',
             'api_docs': '/docs'
         }), 200
