@@ -17,6 +17,9 @@ No Dhan account is needed. Never use real credentials here.
      .venv/bin/dhan-gateway > "$T/log" 2>&1 &
    ```
 
+   To check routes with data, run `SERVICE_PORT=5903 .venv/bin/dhan-gateway --demo` instead: made-up prices, no
+   settings needed, key `demo-key-for-made-up-prices-only`. Step 4's 503 is then a 200 with `"demo": true`.
+
 4. Probe what you changed, and always these:
 
    | Request | Expect |

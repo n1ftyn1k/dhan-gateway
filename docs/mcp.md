@@ -14,6 +14,16 @@ MCP client (Claude)  --stdio-->  dhan-gateway-mcp  --HTTP + X-API-Key-->  dhan-g
 - Its `GATEWAY_API_KEY`.
 - Python 3.11+ on the machine that runs the MCP client. It does not have to be the gateway's machine; in that case reach the gateway through an SSH tunnel or your authenticating reverse proxy.
 
+## Try it on made-up data
+
+No Dhan account yet? Start a demo gateway (0.5.0 and newer) in one terminal:
+
+```bash
+uvx --from "dhan-gateway[server]" dhan-gateway --demo
+```
+
+Then use `http://127.0.0.1:5003` as `DHAN_GATEWAY_URL` and `demo-key-for-made-up-prices-only` as `DHAN_GATEWAY_API_KEY` in the configurations below. Results with made-up data start with a `demo` note that asks the assistant to tell you so.
+
 ## Install
 
 ```bash

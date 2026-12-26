@@ -32,6 +32,31 @@ dhan-gateway solves this by putting one process in front of the API:
 - **You need sub-second data.** The gateway deliberately trades freshness for staying inside rate limits.
 - **You can't keep a service private.** It holds broker credentials. If you cannot run it on a machine you control, behind a firewall or an authenticating reverse proxy, don't run it.
 
+## Try it without a Dhan account
+
+Demo mode (0.5.0 and newer) runs the real gateway on made-up prices. No Dhan account, no `.env`, nothing is sent to Dhan:
+
+```bash
+docker run --rm -p 127.0.0.1:5003:5003 ghcr.io/n1ftyn1k/dhan-gateway dhan-gateway --demo
+# or without Docker
+uvx --from "dhan-gateway[server]" dhan-gateway --demo
+```
+
+In a second terminal, request the same option chain ten times, then ask the gateway how many requests would have gone to Dhan:
+
+```bash
+export KEY=demo-key-for-made-up-prices-only
+
+curl -H "X-API-Key: $KEY" http://127.0.0.1:5003/api/v1/option-chain/NIFTY
+for i in $(seq 9); do curl -s -o /dev/null -H "X-API-Key: $KEY" http://127.0.0.1:5003/api/v1/option-chain/NIFTY; done
+curl -s -H "X-API-Key: $KEY" http://127.0.0.1:5003/metrics/prometheus | grep 'requests_total{endpoint="/optionchain",status="200"}'
+# dhan_gateway_upstream_requests_total{endpoint="/optionchain",status="200"} 1.0
+```
+
+Then open <http://127.0.0.1:5003/docs> and sign in with the same key, or [connect Claude to the demo](docs/mcp.md#try-it-on-made-up-data).
+
+The demo knows NIFTY, BANKNIFTY, FINNIFTY and SENSEX. Prices are deliberately far from the real ones (NIFTY is near 10,000), move during market hours, and every response with made-up data carries `"demo": true`. Do not use them for trading or backtesting. Token renewal is switched off. A demo ignores the credentials, database and notification settings of a real installation, and no setting can turn a real gateway into a demo.
+
 ## 60-second quickstart
 
 You need Docker, your Dhan client ID and PIN, and TOTP enabled on your Dhan account ([how](docs/totp-setup.md)).
