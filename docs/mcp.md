@@ -48,7 +48,7 @@ Environment variables only. The MCP server does not read `.env` files.
 | --- | --- | --- |
 | `DHAN_GATEWAY_API_KEY` | required | The gateway's `GATEWAY_API_KEY`. The server refuses to start without it. |
 | `DHAN_GATEWAY_URL` | `http://127.0.0.1:5003` | Base URL of the gateway |
-| `DHAN_GATEWAY_TIMEOUT` | `30` | Seconds to wait for the gateway. An uncached option chain can queue behind the gateway's rate limiter, so keep this well above `RATE_LIMIT_SECONDS`. |
+| `DHAN_GATEWAY_TIMEOUT` | `30` | Seconds to wait for the gateway. An uncached option chain can queue behind the gateway's rate limiter, so keep this well above `RATE_LIMIT_SECONDS`. `get_past_option` waits at least 180 seconds. |
 
 | Flag | Default | Purpose |
 | --- | --- | --- |
@@ -95,6 +95,7 @@ Add `--scope user` to make it available in every project. Check it with `claude 
 - "Which BANKNIFTY expiries are available? Find the 30-delta call and the 25-delta put for the second one."
 - "Compare NIFTY's daily closes for the first two weeks of December 2026."
 - "Is the market open today? When is the next holiday, and does it fall before the next NIFTY expiry?"
+- "How did the NIFTY 25,400 call expiring on 29 December 2026 trade in the week before? Show price, delta and volatility."
 - "Get 15-minute SENSEX candles for today and summarise the session."
 
 ## Tools
@@ -110,6 +111,7 @@ Symbols are any index or F&O stock in Dhan's instrument master (`NIFTY`, `BANKNI
 | `get_ohlc_daily` | `symbol`, `from_date?`, `to_date?` (default: last 30 days) | `/api/v1/ohlc/daily/{symbol}` |
 | `get_ohlc_intraday` | `symbol`, `interval` (`"1"`, `"5"`, `"15"`, `"25"`, `"60"`), `from_date?`, `to_date?` (default: today) | `/api/v1/ohlc/intraday/{symbol}` |
 | `get_ohlc_historical` | `symbol`, `from_date`, `to_date`, `interval?` (`"daily"` or minutes; default `"daily"`) | `/api/v1/ohlc/historical/{symbol}/{from_date}/{to_date}` |
+| `get_past_option` | `symbol` (NIFTY, BANKNIFTY, FINNIFTY or SENSEX), `expiry`, `strike`, `option_type` (`CE`/`PE`), `from_date?`, `to_date?` (default: the last finished day), `interval?` (`"1"`, `"5"`, `"15"`, `"60"`; default `"15"`) | `/api/v1/past-option/{symbol}/{expiry}/{strike}/{option_type}` |
 | `get_market_status` | `day?` (default: now) | `/api/v1/market/status`, or `/api/v1/market/day/{day}` |
 | `get_market_holidays` | `year?` (default: the current year) | `/api/v1/market/holidays` |
 | `get_token_status` | none | `/api/v1/auth/status` (never returns the token) |

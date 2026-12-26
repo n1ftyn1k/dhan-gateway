@@ -15,24 +15,25 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from functools import lru_cache
+from itertools import islice
 from typing import Any, NamedTuple
 from zoneinfo import ZoneInfo
 
 from flask import Response, current_app, jsonify, request
 
+from dhan_gateway.expiries import CONTRACTS, Label, expiries_from, is_trading_day, reach
+from dhan_gateway.greeks import Option, black_scholes
 from dhan_gateway.market_calendar import OutsideCalendarError, market_day
 
 IST = ZoneInfo('Asia/Kolkata')
 IST_OFFSET_MINUTES = 330
 MINUTES_PER_DAY = 1440
 MINUTES_PER_YEAR = 365 * MINUTES_PER_DAY
-TUESDAY, THURSDAY = 1, 3
 
 HISTORY = timedelta(days=5 * 365)
 # The gateway caches expiry lists for an hour, so it can ask for a chain that has left the list
 EXPIRED_CHAINS_KEPT = timedelta(days=7)
 STRIKES_EACH_SIDE = 40
-RATE = 0.06
 TICK = 0.05
 LOT = 50
 
@@ -44,18 +45,20 @@ NOISE = 0.0002
 @dataclass(frozen=True)
 class Index:
     security_id: int
+    symbol: str
     base: float
-    step: int
     volatility: float
-    expiry_weekday: int = TUESDAY
-    weekly: bool = False
+
+    @property
+    def step(self) -> int:
+        return CONTRACTS[self.symbol].strike_step
 
 
 INDICES = {index.security_id: index for index in (
-    Index(13, 10_000, 50, 0.12, weekly=True),  # NIFTY
-    Index(25, 20_000, 100, 0.14),  # BANKNIFTY
-    Index(27, 10_000, 50, 0.13),  # FINNIFTY
-    Index(51, 30_000, 100, 0.125, expiry_weekday=THURSDAY, weekly=True),  # SENSEX
+    Index(13, 'NIFTY', 10_000, 0.12),
+    Index(25, 'BANKNIFTY', 20_000, 0.14),
+    Index(27, 'FINNIFTY', 10_000, 0.13),
+    Index(51, 'SENSEX', 30_000, 0.125),
 )}
 
 
@@ -89,6 +92,11 @@ def respond(endpoint: str, data: dict[str, Any] | None) -> DemoResponse:
         if endpoint == '/charts/intraday':
             return DemoResponse(_intraday(index, datetime.fromisoformat(data['fromDate']),
                                           datetime.fromisoformat(data['toDate']), int(data['interval'])))
+        if endpoint == '/charts/rollingoption':
+            side = 'ce' if data['drvOptionType'] == 'CALL' else 'pe'
+            return DemoResponse({'data': {side: _rolling(index, side, date.fromisoformat(data['fromDate']),
+                                                         data['expiryFlag'], int(data['expiryCode']),
+                                                         int(data['strike'].removeprefix('ATM') or 0))}})
     return DemoResponse({'errorMessage': 'Not part of the demo'}, 404)
 
 
@@ -96,7 +104,7 @@ def respond(endpoint: str, data: dict[str, Any] | None) -> DemoResponse:
 
 def is_marked(endpoint: str) -> bool:
     """Whether responses of a Flask endpoint carry `"demo": true`; calendar and symbols are real data."""
-    return (endpoint.partition('.')[0] in ('option_chain', 'ohlc')
+    return (endpoint.partition('.')[0] in ('option_chain', 'ohlc', 'past_option')
             or endpoint in ('auth.get_token_status', 'health.health_check', 'root'))
 
 
@@ -134,14 +142,14 @@ def _minute(day: date, hour: int = 0, minute: int = 0) -> int:
 
 
 @lru_cache(maxsize=4096)
-def _trades(day: date) -> tuple[bool, range]:
+def _trades(day: date, segment: str = 'equity') -> tuple[bool, range]:
     """Whether a day is a trading day, and the minutes of its session (none while its hours are not announced)."""
     try:
         info = market_day(day)
     except OutsideCalendarError:
-        trading, hours = day.weekday() < 5, ('09:15', '15:30')
+        trading, hours = is_trading_day(day), ('09:15', '15:30')
     else:
-        trading, hours = info['is_trading_day'], (info['equity']['open'], info['equity']['close'])
+        trading, hours = info['is_trading_day'], (info[segment]['open'], info[segment]['close'])
     if not trading or None in hours:
         return trading, range(0)
     start, end = (_minute(day, *map(int, clock.split(':'))) for clock in hours)
@@ -234,68 +242,12 @@ def _arrays(candles: Iterator[Candle]) -> dict[str, list]:
 
 # Options
 
-def _on_trading_day(day: date) -> date:
-    """An expiry that falls on a holiday moves to the trading day before it."""
-    while not _trades(day)[0]:
-        day -= timedelta(days=1)
-    return day
-
-
 def _expiries(index: Index, today: date) -> list[date]:
     """The next four weekly expiries (if the index has them) and the next three month-ends."""
-    weeklies: list[date] = []
-    if index.weekly:
-        nominal = today + timedelta(days=(index.expiry_weekday - today.weekday()) % 7)
-        while len(weeklies) < 4:
-            day = _on_trading_day(nominal)
-            if day >= today:
-                weeklies.append(day)
-            nominal += timedelta(days=7)
-
-    month_ends: list[date] = []
-    month = today.replace(day=1)
-    while len(month_ends) < 3:
-        month = (month + timedelta(days=31)).replace(day=1)
-        last = month - timedelta(days=1)
-        day = _on_trading_day(last - timedelta(days=(last.weekday() - index.expiry_weekday) % 7))
-        if day >= today:
-            month_ends.append(day)
-    return sorted({*weeklies, *month_ends})
-
-
-class Option(NamedTuple):
-    price: float
-    delta: float
-    gamma: float
-    theta: float
-    vega: float
-
-
-def black_scholes(spot: float, strike: float, years: float, volatility: float) -> tuple[Option, Option]:
-    """(call, put) in Dhan's units: theta per day, vega per percentage point of volatility."""
-    deviation = volatility * math.sqrt(years)
-    d1 = (math.log(spot / strike) + (RATE + volatility ** 2 / 2) * years) / deviation
-    d2 = d1 - deviation
-    density = math.exp(-d1 ** 2 / 2) / math.sqrt(math.tau)
-    discounted = strike * math.exp(-RATE * years)
-    gamma, vega = density / (spot * deviation), spot * density * math.sqrt(years) / 100
-    decay = -spot * density * volatility / (2 * math.sqrt(years))
-
-    def leg(sign: int) -> Option:
-        in_the_money = _normal_cdf(sign * d2)
-        return Option(
-            price=sign * (spot * _normal_cdf(sign * d1) - discounted * in_the_money),
-            delta=sign * _normal_cdf(sign * d1),
-            gamma=gamma,
-            theta=(decay - sign * RATE * discounted * in_the_money) / 365,
-            vega=vega,
-        )
-
-    return leg(1), leg(-1)
-
-
-def _normal_cdf(x: float) -> float:
-    return math.erfc(-x / math.sqrt(2)) / 2
+    nearest = 4 if CONTRACTS[index.symbol].weekly else 0
+    weeklies = (expiry.day for expiry in islice(expiries_from(index.symbol, today), nearest))
+    month_ends = (expiry.day for expiry in expiries_from(index.symbol, today) if expiry.monthly)
+    return sorted({*weeklies, *islice(month_ends, 3)})
 
 
 def _volatility(index: Index, spot: float, strike: float, years: float) -> float:
@@ -327,7 +279,7 @@ def _chain(index: Index, expiry: date) -> dict[str, Any]:
     chain = {}
     for number in range(centre - STRIKES_EACH_SIDE, centre + STRIKES_EACH_SIDE + 1):
         strike = number * index.step
-        today, before = (_options(index, strike, expires, at) for at in (minute, yesterday))
+        today, before = (_options(index, strike, expires, at, _price(index, at)) for at in (minute, yesterday))
         volatility = _volatility(index, spot, strike, _years(expires, minute))
         chain[f'{strike:.6f}'] = {
             side: _leg(today[i], _tick(before[i].price), volatility, elapsed,
@@ -342,8 +294,9 @@ def _years(expires: int, minute: int) -> float:
     return max(expires - minute, 1) / MINUTES_PER_YEAR
 
 
-def _options(index: Index, strike: float, expires: int, minute: int) -> tuple[Option, Option]:
-    spot, years = _price(index, minute), _years(expires, minute)
+def _options(index: Index, strike: float, expires: int, minute: int, spot: float) -> tuple[Option, Option]:
+    """(call, put) at the end of a minute."""
+    years = _years(expires, minute)
     return black_scholes(spot, strike, years, _volatility(index, spot, strike, years))
 
 
@@ -402,3 +355,43 @@ def _leg(option: Option, previous_close: float, volatility: float, elapsed: floa
         'top_bid_quantity': quantity(4) if bid else 0,
         'volume': lots(900_000 * elapsed, today, 2),
     }
+
+
+# The columns of /charts/rollingoption
+ROLLING = ('timestamp', 'open', 'high', 'low', 'close', 'volume', 'oi', 'strike', 'spot')
+
+
+def _rolling(index: Index, side: str, day: date, flag: str, code: int, offset: int) -> dict[str, list]:
+    """One day of the option at a distance from the money, minute by minute; empty where Dhan has no data."""
+    now = _now()
+    if not now.date() - HISTORY <= day <= now.date() or abs(offset) > reach(Label(flag, code), day):
+        return {name: [] for name in ROLLING}
+    expiries = (expiry.day for expiry in expiries_from(index.symbol, day) if flag == 'WEEK' or expiry.monthly)
+    expires = _minute(next(islice(expiries, code - 1, None)), 15, 30)
+    first_strike = round(_price(index, _minute(day, 9, 15)) / index.step)
+    # Options trade on after the index has stopped
+    index_session = _trades(day)[1]
+
+    rows = []
+    for minute in _trades(day, 'derivatives')[1]:
+        if minute > _minute(now.date(), now.hour, now.minute):
+            break
+        spot, before = (_price(index, min(at, index_session[-1])) for at in (minute, minute - 1))
+        number = round(spot / index.step) + offset
+        strike = number * index.step
+        opened, close = (_tick(_options(index, strike, expires, at, price)[side == 'pe'].price)
+                         for at, price in ((minute - 1, before), (minute, spot)))
+        chance = [_hash(index.security_id, expires, number, side == 'pe', minute, salt) for salt in range(3)]
+        traded = math.exp(-(offset / 9) ** 2)
+        rows.append({
+            'timestamp': minute * 60,
+            'open': opened,
+            'high': _tick(max(opened, close) * (1 + chance[0] / 100)),
+            'low': _tick(min(opened, close) * (1 - chance[1] / 100)),
+            'close': close,
+            'volume': LOT * round(4_000 * traded * chance[2]),
+            'oi': LOT * round(60_000 * math.exp(-((number - first_strike) / 9) ** 2)),
+            'strike': float(strike),
+            'spot': spot,
+        })
+    return {name: [row[name] for row in rows] for name in ROLLING}

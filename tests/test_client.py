@@ -87,6 +87,11 @@ def failing(status, error="boom", headers=None):
      "/api/v1/ohlc/historical/NIFTY/2026-12-01/2026-12-10", {}),
     (lambda c: c.ohlc_historical("NIFTY", "2026-12-01", "2026-12-10", interval=60),
      "/api/v1/ohlc/historical/NIFTY/2026-12-01/2026-12-10", {"interval": "60"}),
+    (lambda c: c.past_option("NIFTY", date(2026, 6, 30), 25_000, "CE"),
+     "/api/v1/past-option/NIFTY/2026-06-30/25000/CE", {}),
+    (lambda c: c.past_option("NIFTY", "2026-06-30", 25_000, "PE", date(2026, 6, 24), "2026-06-26", interval=15),
+     "/api/v1/past-option/NIFTY/2026-06-30/25000/PE",
+     {"from_date": "2026-06-24", "to_date": "2026-06-26", "interval": "15"}),
     (lambda c: c.token_status(), "/api/v1/auth/status", {}),
     (lambda c: c.symbols(), "/api/v1/symbols", {}),
     (lambda c: c.symbols(q="HDFC", type="stock", limit=5), "/api/v1/symbols",
@@ -105,7 +110,14 @@ def test_method_request(call, path, params):
     assert kwargs["headers"]["X-API-Key"] == KEY
     assert kwargs["headers"]["Accept"] == "application/json"
     assert kwargs["allow_redirects"] is False
-    assert kwargs["timeout"] == 30.0
+    # Past options can take the gateway most of a minute
+    assert kwargs["timeout"] == (180.0 if "past-option" in path else 30.0)
+
+
+def test_a_longer_timeout_also_holds_for_past_options():
+    session = make()[1]
+    GatewayClient(BASE, KEY, session=session, timeout=300).past_option("NIFTY", "2026-06-30", 25_000, "CE")
+    assert session.calls[0][1]["timeout"] == 300
 
 
 @pytest.mark.parametrize("symbol, quoted", [

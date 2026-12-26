@@ -131,4 +131,7 @@ def cached_fetch(key: str, read_cache: Callable[[], Optional[Any]], fetch: Calla
         data = fetch()
         if data:
             write_cache(data)
+        # Whoever still waits holds the lock object; later requests find the cache filled
+        with _flight_locks_guard:
+            _flight_locks.pop(key, None)
         return data, False

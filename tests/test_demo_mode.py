@@ -245,7 +245,7 @@ class Answer:
 class TestRoutes:
     def test_every_documented_get_route_answers_without_a_network(self, server, spec):
         expiry = get(server, "/api/v1/expiry-dates/NIFTY").json()["data"]["expiry_dates"][1]
-        values = {"symbol": "SENSEX", "expiry": expiry, "target_delta": "0.3", "option_type": "CE",
+        values = {"symbol": "SENSEX", "expiry": expiry, "target_delta": "0.3", "option_type": "CE", "strike": 10000,
                   "from_date": "2026-12-21", "to_date": "2026-12-23", "day": "2026-12-23"}
         checked = 0
         for path, operations in spec["paths"].items():

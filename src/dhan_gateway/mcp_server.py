@@ -80,8 +80,11 @@ def settings() -> tuple[str, str, float]:
     return (os.environ.get('DHAN_GATEWAY_URL') or DEFAULT_URL).rstrip('/'), api_key, timeout
 
 
-def _get(path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+def _get(path: str, params: dict[str, Any] | None = None, at_least: float = 0) -> dict[str, Any]:
     """GET a gateway API path and return the `data` of its JSON envelope.
+
+    Args:
+        at_least: Seconds to wait even if the configured timeout is shorter.
 
     Raises:
         ToolError: With a message that is safe to show to the model: it never
@@ -95,7 +98,7 @@ def _get(path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
     try:
         # Never follow a redirect: it would carry the API key to wherever it points
         response = requests.get(f"{url}/api/v1{path}", params=params, headers={'X-API-Key': api_key},
-                                timeout=timeout, allow_redirects=False)
+                                timeout=max(timeout, at_least), allow_redirects=False)
     except requests.RequestException as e:
         # str(e) carries the request URL
         raise ToolError(
@@ -251,6 +254,41 @@ def get_ohlc_historical(
     Dhan; convert it in Asia/Kolkata), `open`, `high`, `low`, `close` and `volume`.
     """
     return _get(f"/ohlc/historical/{symbol}/{from_date.isoformat()}/{to_date.isoformat()}", {'interval': interval})
+
+
+@mcp.tool(annotations=READ_ONLY)
+def get_past_option(
+    symbol: Annotated[Literal['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'SENSEX'], Field(description="Index")],
+    expiry: Annotated[date, Field(description="Expiry date of the contract, YYYY-MM-DD, past or coming")],
+    strike: Annotated[int, Field(description="Strike price")],
+    option_type: Annotated[Literal['CE', 'PE'], Field(description="CE for a call, PE for a put")],
+    from_date: Annotated[date | None, Field(description="First day, YYYY-MM-DD. Default: same as to_date.")] = None,
+    to_date: Annotated[date | None, Field(
+        description="Last day, YYYY-MM-DD, inclusive. Default: the contract's last finished trading day.",
+    )] = None,
+    interval: Annotated[Literal['1', '5', '15', '60'], Field(
+        description="Candle size in minutes, as a string",
+    )] = '15',
+) -> dict[str, Any]:
+    """Get past candles with greeks for one index option contract, since 2022.
+
+    At most 14 days per request, finished days only. If `expiry` is not an expiry date, the error names
+    the nearest ones.
+
+    Returns `count` and `data`: a list of candles, each with `timestamp` (Unix epoch seconds; convert it
+    in Asia/Kolkata), `open`, `high`, `low`, `close`, `volume`, `open_interest`, `spot` (the index),
+    `implied_volatility` in percent, `delta`, `gamma`, `theta` and `vega`. The last five are null where
+    the price has no valid volatility.
+
+    Choose the interval to keep the answer short: a day has some 26 candles of 15 minutes, or 390 of one.
+
+    Dhan has data only near the market: 10 strikes each side for the nearest weekly and the nearest monthly
+    expiry, 3 for later ones (10 until 25 November 2025).
+    FINNIFTY and SENSEX contracts are covered only while they are the nearest expiry. `gaps` lists every
+    period without data or trades and why. Mention gaps that matter for the question; never fill them in.
+    """
+    return _get(f"/past-option/{symbol}/{expiry.isoformat()}/{strike}/{option_type}",
+                {'interval': interval, **_date_params(from_date, to_date)}, at_least=180)
 
 
 @mcp.tool(annotations=READ_ONLY)

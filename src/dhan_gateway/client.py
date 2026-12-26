@@ -192,6 +192,34 @@ class Ohlc(TypedDict):
     data: list[Candle]
 
 
+class PastCandle(Candle):
+    """The volatility (in percent) and the Greeks are null where the price has no valid volatility."""
+    open_interest: int
+    spot: float
+    implied_volatility: float | None
+    delta: float | None
+    gamma: float | None
+    theta: float | None
+    vega: float | None
+
+
+# Not a class: `from` is a keyword
+PastGap = TypedDict("PastGap", {"from": str, "to": str, "reason": str})
+
+
+class PastOption(TypedDict):
+    symbol: str
+    expiry: str
+    strike: int
+    option_type: str
+    interval: str
+    from_date: str
+    to_date: str
+    count: int
+    data: list[PastCandle]
+    gaps: list[PastGap]
+
+
 class TokenStatus(TypedDict):
     has_token: bool
     is_valid: bool
@@ -383,6 +411,26 @@ class GatewayClient:
         """
         return self._get("api/v1/ohlc/historical", symbol, from_date, to_date, params={"interval": interval})
 
+    def past_option(self, symbol: str, expiry: DateLike, strike: int, option_type: str,
+                    from_date: DateLike | None = None, to_date: DateLike | None = None,
+                    interval: int | str | None = None) -> PastOption:
+        """Past candles with Greeks for one NIFTY, BANKNIFTY, FINNIFTY or SENSEX contract, since 2022.
+
+        Check `gaps`: Dhan has data only near the market. Needs a gateway newer than 0.5.0; older ones
+        raise NotFoundError. An uncached fortnight takes the gateway 10 to 45 seconds, and longer while it
+        is busy, so this waits at least 180 seconds whatever the client's timeout. The gateway runs two
+        such requests at a time and answers more with RateLimitedError.
+
+        Args:
+            option_type: 'CE' or 'PE'.
+            from_date: Default: the same day as `to_date`. At most 14 days per request.
+            to_date: Default: the contract's last finished trading day.
+            interval: Candle size in minutes: 1, 5 (the gateway's default), 15 or 60.
+        """
+        return self._get("api/v1/past-option", symbol, expiry, strike, option_type,
+                         params={"from_date": from_date, "to_date": to_date, "interval": interval},
+                         timeout=max(self.timeout, 180))
+
     def token_status(self) -> TokenStatus:
         """State of the gateway's Dhan token. Never contains the token itself."""
         return self._get("api/v1/auth/status")
@@ -419,7 +467,8 @@ class GatewayClient:
         """The gateway's /health report, also when it says "unhealthy" (HTTP 503): check `status`."""
         return self._get("health", enveloped=False)
 
-    def _get(self, prefix: str, *segments: Any, params: dict[str, Any] | None = None, enveloped: bool = True) -> Any:
+    def _get(self, prefix: str, *segments: Any, params: dict[str, Any] | None = None, enveloped: bool = True,
+             timeout: float | None = None) -> Any:
         path = "/".join([prefix, *(_segment(s) for s in segments)])
         query = {name: _text(value) for name, value in (params or {}).items() if value is not None}
         try:
@@ -427,7 +476,7 @@ class GatewayClient:
                 f"{self.base_url}/{path}",
                 params=query,
                 headers={"X-API-Key": self._api_key, "Accept": "application/json"},
-                timeout=self.timeout,
+                timeout=timeout or self.timeout,
                 allow_redirects=False,
             )
         except requests.RequestException as e:

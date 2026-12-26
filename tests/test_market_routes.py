@@ -26,6 +26,10 @@ CHAIN = {"data": {"last_price": 24010.5, "oc": {
     "24200.000000": {"ce": _leg(0.29, 7), "pe": _leg(-0.71, 8)},
 }}}
 CANDLES = {"open": [1.0], "high": [2.0], "low": [0.5], "close": [1.5], "volume": [10], "timestamp": [1794249000]}
+# One minute at the money and one far out of reach, on 1 December 2026 from 10:00
+PAST_OPTION = {"data": {"ce": {
+    "timestamp": [1796099400, 1796099460], "open": [80, 80], "high": [82, 82], "low": [79, 79], "close": [81, 81],
+    "volume": [65, 65], "oi": [650, 650], "strike": [25000, 26000], "spot": [25010, 26010]}}}
 
 
 class FakeUpstream:
@@ -44,6 +48,8 @@ class FakeUpstream:
             return {"data": ["2026-12-29", "2027-01-05"]}
         if endpoint == "/optionchain":
             return CHAIN
+        if endpoint == "/charts/rollingoption":
+            return PAST_OPTION
         return CANDLES
 
     def count(self, endpoint):

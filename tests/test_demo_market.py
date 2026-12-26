@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from dhan_gateway import demo
+from dhan_gateway import demo, greeks
 
 IST = ZoneInfo("Asia/Kolkata")
 NIFTY, BANKNIFTY, FINNIFTY, SENSEX = 13, 25, 27, 51
@@ -208,7 +208,7 @@ class TestChain:
             expiry = datetime(2026, 12, 24 if spot > 25000 else 29, 15, 30, tzinfo=IST)
             years = (expiry - NOON.replace(second=0)).total_seconds() / (365 * 86400)
             for strike, call, put in rows:
-                parity = spot - strike * math.exp(-demo.RATE * years)
+                parity = spot - strike * math.exp(-greeks.RATE * years)
                 if min(call["last_price"], put["last_price"]) > 0.05:  # not lifted to the smallest price
                     assert call["last_price"] - put["last_price"] == pytest.approx(parity, abs=0.15)
 
@@ -301,3 +301,62 @@ def test_other_endpoints_are_not_found():
     response = demo.respond("/orders", None)
     assert response.status_code == 404
     assert response.json() and response.text
+
+
+class TestPastOptions:
+    """The demo's side of /charts/rollingoption; the gateway's own code turns it into one contract."""
+
+    @staticmethod
+    def rolling(day, strike="ATM", side="CALL", flag="MONTH", code="1", security_id=NIFTY):
+        body = demo.respond("/charts/rollingoption", {
+            "securityId": str(security_id), "fromDate": day, "toDate": day, "strike": strike, "drvOptionType": side,
+            "expiryFlag": flag, "expiryCode": code}).json()
+        return body["data"]["ce" if side == "CALL" else "pe"]
+
+    @pytest.mark.parametrize("day, minutes", [("2026-07-31", 375), ("2026-08-03", 385), ("2026-12-22", 390)])
+    def test_a_day_as_long_as_the_real_one(self, at, day, minutes):
+        rows = self.rolling(day)
+        assert {len(column) for column in rows.values()} == {minutes}
+        assert rows["timestamp"][0] == epoch(*map(int, day.split("-")), 9, 15)
+
+    def test_the_strike_follows_the_index(self, at):
+        rows, up = self.rolling("2026-12-22"), self.rolling("2026-12-22", "ATM+2")
+        assert all(abs(strike - spot) <= 25 for strike, spot in zip(rows["strike"], rows["spot"], strict=True))
+        assert [strike + 100 for strike in rows["strike"]] == up["strike"]
+
+    def test_the_index_is_the_one_in_the_candles(self, at):
+        rows, candles = self.rolling("2026-12-22"), intraday("2026-12-22", "2026-12-22")
+        assert rows["spot"][:375] == candles["close"]
+        assert set(rows["spot"][375:]) == {candles["close"][-1]}
+
+    def test_candles_enclose_open_and_close(self, at):
+        for side in ("CALL", "PUT"):
+            rows = self.rolling("2026-12-22", "ATM-3", side)
+            prices = (rows[name] for name in ("open", "high", "low", "close"))
+            for opened, high, low, close in zip(*prices, strict=True):
+                assert 0.05 <= low <= min(opened, close) <= max(opened, close) <= high
+
+    @pytest.mark.parametrize("strike, code, empty", [
+        ("ATM+10", "1", False), ("ATM+11", "1", True), ("ATM-3", "2", False), ("ATM-4", "2", True)])
+    def test_reaches_as_far_as_dhan(self, at, strike, code, empty):
+        assert (self.rolling("2026-12-22", strike, code=code)["timestamp"] == []) is empty
+
+    def test_later_expiries_reached_further_until_november_2025(self, at):
+        assert self.rolling("2025-11-25", "ATM+10", code="2")["timestamp"]
+        assert self.rolling("2025-11-26", "ATM+10", code="2")["timestamp"] == []
+
+    @pytest.mark.parametrize("day", ["2026-12-25", "2026-12-24", "2021-12-01"])
+    def test_nothing_on_closed_or_unfinished_or_very_old_days(self, at, day):
+        rows = self.rolling(day)
+        assert rows.keys() == self.rolling("2026-12-22").keys() and not any(rows.values())
+
+    def test_one_contract_through_the_gateway(self, at, monkeypatch):
+        from dhan_gateway.dhanhq_client import dhanhq_client
+        from dhan_gateway.past_options import past_option
+        monkeypatch.setattr(dhanhq_client, "_make_request", lambda endpoint, data: demo.respond(endpoint, data).json())
+        strike = round(self.rolling("2026-12-21")["strike"][0])
+        result, _ = past_option("NIFTY", date(2026, 12, 22), strike, "CE", date(2026, 12, 21), date(2026, 12, 22), 5)
+        assert result["count"] == 78 + 75 and result["gaps"] == []
+        early = result["data"][:75]
+        assert all(5 < candle["implied_volatility"] < 40 for candle in early)
+        assert all(0 < candle["delta"] < 1 for candle in early)
