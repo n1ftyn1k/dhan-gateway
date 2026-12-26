@@ -5,15 +5,18 @@ Centralizes DhanHQ broker API access behind one process that owns the access
 token, renews it, caches responses and rate-limits upstream calls.
 """
 
+import argparse
+import errno
 import importlib.util
 import logging
 import os
+import socket
 import sys
 import time
 from datetime import timedelta
 
 from dhan_gateway import __version__
-from dhan_gateway.config import ConfigError, get_config, setup_logging
+from dhan_gateway.config import DEMO_API_KEY, ConfigError, get_config, setup_logging
 
 config = get_config()
 
@@ -30,6 +33,7 @@ def create_app(start_scheduler: bool = True):
 
     from flask import Flask, g, jsonify, request
 
+    from dhan_gateway import demo
     from dhan_gateway.cache_manager import cache_manager
     from dhan_gateway.database import init_database, test_database_connection
     from dhan_gateway.market_calendar import ignored_settings
@@ -70,6 +74,10 @@ def create_app(start_scheduler: bool = True):
         logger.warning(f"MARKET_EXTRA_* dates outside the market calendar are ignored: {', '.join(ignored)}")
 
     app.before_request(require_api_key)
+    if config.DEMO:
+        logger.warning("Demo mode: all prices are made up, nothing is sent to Dhan")
+        app.before_request(demo.block_token_actions)
+        app.after_request(demo.mark_response)
 
     app.register_blueprint(option_chain_bp)
     app.register_blueprint(ohlc_bp)
@@ -149,14 +157,14 @@ def create_app(start_scheduler: bool = True):
             'api_docs': '/docs'
         }), 200
 
-    spec = app.extensions['openapi'] = build_spec(app.url_map)
+    spec = app.extensions['openapi'] = build_spec(app.url_map, demo=config.DEMO)
 
     logger.info("dhan-gateway initialized successfully")
 
     return app
 
 
-def gunicorn_args() -> list:
+def gunicorn_args(demo: bool = False) -> list:
     """gunicorn command line.
 
     One worker, always: the scheduler lives in the worker process, and a second
@@ -172,23 +180,61 @@ def gunicorn_args() -> list:
         '--access-logfile', '-',
         '--access-logformat', '%(h)s %(t)s "%(m)s %(U)s %(H)s" %(s)s %(b)s "%(a)s"',
         '--error-logfile', '-',
-        'dhan_gateway.wsgi:app',
+        'dhan_gateway.demo_wsgi:app' if demo else 'dhan_gateway.wsgi:app',
     ]
 
 
-def main():
-    """Console entry point (`dhan-gateway`): validate config, then exec gunicorn."""
+DEMO_BANNER = """
+DEMO MODE: all prices are made up. Nothing is sent to Dhan, and your .env credentials are not used.
+
+  API key:   {key}
+  API docs:  {url}/docs   (sign in with the key above)
+  Try:       curl -H "X-API-Key: {key}" {url}/api/v1/option-chain/NIFTY
+
+The first chain takes a few seconds: the gateway keeps to Dhan's rate limit here too. The next ones come from the cache.
+"""
+
+
+def _port_in_use(host: str, port: int) -> bool:
     try:
-        config.validate_server_config()
-    except ConfigError as e:
-        print(f"dhan-gateway: {e}", file=sys.stderr)
-        sys.exit(2)
+        family, kind, protocol, _, address = socket.getaddrinfo(host.strip('[]'), port, type=socket.SOCK_STREAM)[0]
+        with socket.socket(family, kind, protocol) as probe:
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            probe.bind(address)
+    except OSError as e:
+        return e.errno == errno.EADDRINUSE  # gunicorn reports any other problem
+    return False
+
+
+def main(argv: list[str] | None = None) -> None:
+    """Console entry point (`dhan-gateway`): validate config, then exec gunicorn."""
+    parser = argparse.ArgumentParser(prog='dhan-gateway', description='Self-hosted REST gateway for the DhanHQ v2 API. '
+                                     'Settings come from the environment or a .env file.')
+    parser.add_argument('--demo', action='store_true', help='serve made-up prices, without a Dhan account or settings')
+    demo = parser.parse_args(argv).demo
+
+    # A demo replaces these settings and checks its own
+    if not demo:
+        try:
+            config.validate_server_config()
+        except ConfigError as e:
+            print(f"dhan-gateway: {e}", file=sys.stderr)
+            sys.exit(2)
 
     if importlib.util.find_spec('gunicorn') is None:
         print('dhan-gateway: the server needs extra packages: pip install "dhan-gateway[server]"', file=sys.stderr)
         sys.exit(2)
 
-    os.execvp(sys.executable, [sys.executable, '-m', 'gunicorn', *gunicorn_args()])
+    if demo:
+        host, port = config.SERVICE_HOST, config.SERVICE_PORT
+        if _port_in_use(host, port):
+            print(f"dhan-gateway: port {port} is already in use, maybe by a real gateway. Choose another one:\n"
+                  "  SERVICE_PORT=5903 dhan-gateway --demo", file=sys.stderr)
+            sys.exit(2)
+        url = f"http://{'127.0.0.1' if host == '0.0.0.0' else host}:{port}"
+        print(DEMO_BANNER.format(key=DEMO_API_KEY, url=url), flush=True)
+
+    os.execvp(sys.executable, [sys.executable, '-m', 'gunicorn', *gunicorn_args(demo)])
 
 
 if __name__ == '__main__':

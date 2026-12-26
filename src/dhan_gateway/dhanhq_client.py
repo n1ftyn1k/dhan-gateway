@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import requests
 
+from dhan_gateway import demo
 from dhan_gateway.config import get_config
 from dhan_gateway.database import log_api_request
 from dhan_gateway.instruments import instrument_master
@@ -123,6 +124,16 @@ class DhanHQClient:
         if waited:
             logger.debug(f"Rate limiting {endpoint}: waited {waited:.2f} seconds")
 
+    def _send(self, method: str, endpoint: str, data: Optional[Dict[str, Any]],
+              headers: Dict[str, str]) -> requests.Response | demo.DemoResponse:
+        """Send one HTTP request to Dhan; in demo mode, make up the answer."""
+        if config.DEMO:
+            return demo.respond(endpoint, data)
+        url = f"{self.base_url}{endpoint}"
+        if method.upper() == "GET":
+            return requests.get(url, headers=headers, params=data, timeout=30)
+        return requests.post(url, json=data, headers=headers, timeout=30)
+
     def _make_request(self, endpoint: str, data: Dict[str, Any] = None,
                      method: str = "POST", max_retries: int = 3) -> Dict[str, Any]:
         """
@@ -145,7 +156,6 @@ class DhanHQClient:
         if not access_token:
             raise DhanHQTokenError("No valid access token available")
 
-        url = f"{self.base_url}{endpoint}"
         headers = {
             'access-token': access_token,
             'client-id': self.client_id,
@@ -160,10 +170,7 @@ class DhanHQClient:
                 start_time = time.time()
 
                 with upstream_request(endpoint) as call:
-                    if method.upper() == "GET":
-                        response = requests.get(url, headers=headers, params=data, timeout=30)
-                    else:
-                        response = requests.post(url, json=data, headers=headers, timeout=30)
+                    response = self._send(method, endpoint, data, headers)
                     call.status = response.status_code
 
                 response_time_ms = int((time.time() - start_time) * 1000)

@@ -10,12 +10,15 @@ chains, intraday candles and daily candles all read the same path. Nothing is st
 
 import json
 import math
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from functools import lru_cache
 from typing import Any, NamedTuple
 from zoneinfo import ZoneInfo
+
+from flask import Response, current_app, jsonify, request
 
 from dhan_gateway.market_calendar import OutsideCalendarError, market_day
 
@@ -89,6 +92,36 @@ def respond(endpoint: str, data: dict[str, Any] | None) -> DemoResponse:
     return DemoResponse({'errorMessage': 'Not part of the demo'}, 404)
 
 
+# Flask hooks, registered in demo mode only
+
+def is_marked(endpoint: str) -> bool:
+    """Whether responses of a Flask endpoint carry `"demo": true`; calendar and symbols are real data."""
+    return (endpoint.partition('.')[0] in ('option_chain', 'ohlc')
+            or endpoint in ('auth.get_token_status', 'health.health_check', 'root'))
+
+
+def mark_response(response: Response) -> Response:
+    """after_request hook: say in the JSON body that the data is made up."""
+    if request.endpoint and is_marked(request.endpoint) and response.is_json:
+        response.set_data(current_app.json.dumps({**response.get_json(), 'demo': True}))
+    return response
+
+
+def block_token_actions() -> tuple[Response, int] | None:
+    """before_request hook: refuse everything that would obtain, store or renew a token."""
+    action = (request.blueprint == 'auth' and request.method == 'POST'
+              or request.blueprint == 'manual_auth' and request.endpoint not in ('manual_auth.login',
+                                                                                 'manual_auth.logout'))
+    if not action:
+        return None
+    return jsonify({
+        'success': False,
+        'error': 'Not available in demo mode',
+        'message': 'There is no Dhan account behind this gateway',
+        'timestamp': time.time(),
+    }), 403
+
+
 # Time. Minutes are counted from the Unix epoch.
 
 def _now() -> datetime:
@@ -111,7 +144,7 @@ def _trades(day: date) -> tuple[bool, range]:
         trading, hours = info['is_trading_day'], (info['equity']['open'], info['equity']['close'])
     if not trading or None in hours:
         return trading, range(0)
-    start, end = (_minute(day, *map(int, time.split(':'))) for time in hours)
+    start, end = (_minute(day, *map(int, clock.split(':'))) for clock in hours)
     return trading, range(start, end)
 
 

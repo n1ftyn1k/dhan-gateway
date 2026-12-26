@@ -10,13 +10,67 @@ import logging
 import math
 import os
 import re
+import secrets
+import tempfile
 from datetime import date
 from zoneinfo import ZoneInfo
 
 from dotenv import find_dotenv, load_dotenv
 
+import dhan_gateway
+
 # usecwd: look for .env where the process is started, not next to the installed package
 load_dotenv(find_dotenv(usecwd=True))
+
+DEMO_API_KEY = 'demo-key-for-made-up-prices-only'
+
+# What a demo reads in place of the environment and .env, which can belong to a real gateway.
+# None: unset, so the default applies. DATABASE_URL gets a temporary file.
+DEMO_ENVIRONMENT = {
+    'GATEWAY_API_KEY': DEMO_API_KEY,
+    'FLASK_SECRET_KEY': None,
+    'SESSION_COOKIE_SECURE': 'false',
+    'CORS_ORIGINS': None,
+    'DATABASE_URL': None,
+    'REDIS_URL': None,
+    'DHANHQ_CLIENT_ID': 'DEMO',
+    'DHANHQ_BASE_URL': 'https://demo.invalid',
+    'DHANHQ_TOTP_SECRET': None,
+    'DHANHQ_PIN': None,
+    'DHANHQ_API_KEY': None,
+    'DHANHQ_API_SECRET': None,
+    'INSTRUMENTS_URL': None,
+    'INSTRUMENTS_REFRESH': 'false',
+    'MARKET_EXTRA_HOLIDAYS': None,
+    'MARKET_EXTRA_SESSIONS': None,
+    'AUTO_RENEWAL_ENABLED': 'false',
+    'AUTO_RENEWAL_TIME': None,
+    'AUTO_RENEWAL_MAX_ATTEMPTS': None,
+    'AUTO_RENEWAL_BACKOFF_SECONDS': None,
+    'AUTO_RENEWAL_LATE_RETRY_MINUTES': None,
+    'NOTIFY_CHANNELS': None,
+    'NOTIFY_REMINDER_TIME': None,
+    'NOTIFY_WEBHOOK_URL': None,
+    'SMTP_HOST': None,
+    'SMTP_PORT': None,
+    'SMTP_USERNAME': None,
+    'SMTP_PASSWORD': None,
+    'SMTP_STARTTLS': None,
+    'SMTP_FROM': None,
+    'SMTP_TO': None,
+    'TELEGRAM_BOT_TOKEN': None,
+    'TELEGRAM_CHAT_ID': None,
+}
+
+if dhan_gateway.DEMO:
+    for _name, _value in DEMO_ENVIRONMENT.items():
+        os.environ.pop(_name, None)
+        if _value is not None:
+            os.environ[_name] = _value
+    # Removed when the process ends
+    _demo_directory = tempfile.TemporaryDirectory(prefix='dhan-gateway-demo-')
+    os.environ['DATABASE_URL'] = f'sqlite:///{_demo_directory.name}/demo.db'
+    os.environ['FLASK_SECRET_KEY'] = secrets.token_hex(32)
 
 # Shipped in the pre-open-source code; refuse to sign sessions with it.
 INSECURE_SECRET_KEYS = {'dhanhq-api-service-secret-key', 'change-me'}
@@ -112,6 +166,8 @@ def _sessions(name: str) -> dict:
 
 class Config:
     """Gateway configuration."""
+
+    DEMO = dhan_gateway.DEMO
 
     # Service
     SERVICE_HOST = os.getenv('SERVICE_HOST', '127.0.0.1')
@@ -216,6 +272,9 @@ class Config:
                 f"GATEWAY_API_KEY must be at least {MIN_API_KEY_LENGTH} characters. "
                 "Generate one with: python -c \"import secrets; print(secrets.token_urlsafe(32))\""
             )
+        elif cls.GATEWAY_API_KEY == DEMO_API_KEY and not cls.DEMO:
+            problems.append("GATEWAY_API_KEY is the public demo key. Generate your own with: "
+                            "python -c \"import secrets; print(secrets.token_urlsafe(32))\"")
         if not cls.SECRET_KEY or cls.SECRET_KEY in INSECURE_SECRET_KEYS:
             problems.append(
                 "FLASK_SECRET_KEY is required and must not be a known default: it signs the "
