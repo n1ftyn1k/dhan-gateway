@@ -17,6 +17,9 @@ No Dhan account is needed. Never use real credentials here.
      .venv/bin/dhan-gateway > "$T/log" 2>&1 &
    ```
 
+   To check routes with data, run `SERVICE_PORT=5903 .venv/bin/dhan-gateway --demo` instead: made-up prices, no
+   settings needed, key `demo-key-for-made-up-prices-only`. Step 4's 503 is then a 200 with `"demo": true`.
+
 4. Probe what you changed, and always these:
 
    | Request | Expect |
@@ -26,7 +29,7 @@ No Dhan account is needed. Never use real credentials here.
    | `/api/v1/option-chain/NIFTY` | 401 without a key, 503 "No valid DhanHQ access token" with it |
 
 5. Try to break it: an unknown symbol, a malformed date, a wrong key, the same request twice.
-6. `grep -c "$KEY" "$T/log"` must print 0. Then stop the server you started.
+6. `grep -c "$KEY" "$T/log"` must print 0 (not in a demo: its banner shows the public key). Then stop the server you started.
 
 A new or changed route also needs its entry in `openapi.py`, `README.md` and `CHANGELOG.md`.
 Say what you ran and what it showed. If it didn't start, give the error.

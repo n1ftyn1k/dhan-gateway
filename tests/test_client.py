@@ -293,3 +293,20 @@ def test_imports_without_server_dependencies():
     )
     result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
+
+
+class TestDemoWarning:
+    def test_warns_once_per_client(self, recwarn):
+        session = FakeSession(FakeResponse(body={"success": True, "demo": True, "data": {"ok": 1}}))
+        client = GatewayClient(BASE, KEY, session=session)
+        assert client.option_chain("NIFTY") == {"ok": 1}
+        client.expiry_dates("NIFTY")
+        assert [(w.category, w.filename) for w in recwarn] == [(UserWarning, __file__)]
+        assert "made up" in str(recwarn[0].message)
+
+        GatewayClient(BASE, KEY, session=session).option_chain("NIFTY")
+        assert len(recwarn) == 2
+
+    def test_no_warning_for_a_real_gateway(self, recwarn):
+        GatewayClient(BASE, KEY, session=FakeSession()).option_chain("NIFTY")
+        assert not recwarn

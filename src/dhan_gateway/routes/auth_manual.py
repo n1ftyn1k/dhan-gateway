@@ -483,7 +483,7 @@ def login():
             session.clear()
             session[SESSION_FLAG] = session_proof()
             session.permanent = True
-            return redirect('/docs' if request.args.get('next') == '/docs' else '/auth/manual')
+            return redirect('/docs' if _config.DEMO or request.args.get('next') == '/docs' else '/auth/manual')
         logger.warning("Failed browser login attempt")
         return render_template_string(LOGIN_PAGE, error="Invalid API key"), 401
     return render_template_string(LOGIN_PAGE, error=None)

@@ -25,6 +25,7 @@ from dhan_gateway.client import (
     TokenStatus,
     UnderlyingPrice,
 )
+from dhan_gateway.demo import is_marked
 from dhan_gateway.instruments import INDEX, STOCK
 from dhan_gateway.market_calendar import FIRST_DAY, LAST_DAY
 from dhan_gateway.routes.ohlc import DAILY, INTRADAY_INTERVALS, MAX_INTRADAY_DAYS
@@ -45,6 +46,7 @@ TAGS = {
 ERRORS = {
     400: 'A parameter or the request body is invalid, or Dhan rejected the request.',
     401: 'The gateway API key is missing or wrong.',
+    403: 'Token actions are not available in demo mode.',
     404: 'Unknown symbol, or nothing matches the request.',
     429: "Dhan's daily data-API cap is used up.",
     500: 'The upstream call or the gateway itself failed.',
@@ -56,6 +58,7 @@ class Error(TypedDict):
     success: NotRequired[bool]
     error: str
     message: NotRequired[str]
+    demo: NotRequired[bool]
     timestamp: float
 
 
@@ -140,6 +143,7 @@ class ServiceInfo(TypedDict):
     rate_limit: str
     documentation: str
     api_docs: str
+    demo: NotRequired[bool]
 
 
 class DatabaseHealth(TypedDict):
@@ -164,6 +168,7 @@ class Health(TypedDict):
     version: NotRequired[str]
     components: NotRequired[HealthComponents]
     error: NotRequired[str]
+    demo: NotRequired[bool]
 
 
 class Readiness(TypedDict):
@@ -319,27 +324,28 @@ OPERATIONS = {
     'auth.get_token_status': Operation(
         'authentication', 'Token status', TokenStatus, (500,), 'plain'),
     'auth.save_manual_token': Operation(
-        'authentication', 'Store a token you generated on web.dhan.co', SavedToken, (400, 500), 'plain',
+        'authentication', 'Store a token you generated on web.dhan.co', SavedToken, (400, 403, 500), 'plain',
         body=ManualTokenRequest, description='The token is checked against Dhan first. `expires_hours` (default 24) is '
         'must be positive and is only used when the token carries no readable expiry.'),
     'auth.test_renewal': Operation(
-        'authentication', 'Generate a new token now via TOTP + PIN', RenewedToken, (400, 500), 'plain',
+        'authentication', 'Generate a new token now via TOTP + PIN', RenewedToken, (400, 403, 500), 'plain',
         description='Replaces the active token: Dhan invalidates the previous one. Dhan allows one generation every '
         '2 minutes.'),
     'auth.initiate_oauth': Operation(
-        'authentication', "Start Dhan's API key & secret consent flow", ConsentStarted, (400, 500), 'plain'),
+        'authentication', "Start Dhan's API key & secret consent flow", ConsentStarted, (400, 403, 500), 'plain'),
     'auth.complete_oauth': Operation(
         'authentication', 'Complete the consent flow with the tokenId from the redirect', ConsentCompleted,
-        (400, 500), 'plain', body=CompleteOauthRequest),
+        (400, 403, 500), 'plain', body=CompleteOauthRequest),
     'auth.refresh_token': Operation(
-        'authentication', 'Start a consent flow regardless of the current token', RefreshStarted, (400, 500), 'plain'),
+        'authentication', 'Start a consent flow regardless of the current token', RefreshStarted,
+        (400, 403, 500), 'plain'),
     'auth.validate_token': Operation(
-        'authentication', 'Check a token against Dhan without storing it', TokenValidation, (400, 500), 'plain',
+        'authentication', 'Check a token against Dhan without storing it', TokenValidation, (400, 403, 500), 'plain',
         body=ValidateTokenRequest),
     'auth.test_notification': Operation(
-        'authentication', 'Send a test message on all notification channels', Message, (500,), 'plain'),
+        'authentication', 'Send a test message on all notification channels', Message, (403, 500), 'plain'),
     'auth.send_token_reminder': Operation(
-        'authentication', 'Send the token reminder now', ReminderSent, (500,), 'plain'),
+        'authentication', 'Send the token reminder now', ReminderSent, (403, 500), 'plain'),
     'health.health_check': Operation(
         'monitoring', 'Service health', Health, envelope=None, unhealthy=True),
     'health.readiness_check': Operation(
@@ -362,6 +368,10 @@ def openapi_path(rule: str) -> str:
     return re.sub(r'<(?:[^:<>]+:)?([^<>]+)>', r'{\1}', rule)
 
 
+# `demo` is the only bool that needs explaining wherever it appears
+_DEMO_FIELD = {'type': 'boolean', 'description': 'Only sent by a demo gateway: the data is made up.'}
+
+
 def _schema(hint: Any, schemas: dict[str, Any]) -> dict[str, Any]:
     """JSON Schema for a type hint; TypedDicts are added to `schemas` and referenced."""
     if hint is Any:
@@ -371,7 +381,7 @@ def _schema(hint: Any, schemas: dict[str, Any]) -> dict[str, Any]:
     if is_typeddict(hint):
         if hint.__name__ not in schemas:
             schemas[hint.__name__] = {}  # reserves the name, so a recursive type terminates
-            schemas[hint.__name__] = _object({name: _schema(value, schemas)
+            schemas[hint.__name__] = _object({name: _DEMO_FIELD if name == 'demo' else _schema(value, schemas)
                                               for name, value in get_type_hints(hint).items()},
                                              required=hint.__required_keys__)
         return _ref(hint.__name__)
@@ -402,21 +412,24 @@ def _json(description: str, schema: dict[str, Any]) -> dict[str, Any]:
     return {'description': description, 'content': {'application/json': {'schema': schema}}}
 
 
-def _success_schema(operation: Operation, schemas: dict[str, Any]) -> dict[str, Any]:
+def _success_schema(operation: Operation, marked: bool, schemas: dict[str, Any]) -> dict[str, Any]:
     data = _schema(operation.data, schemas)
     if operation.envelope is None:
         return data
     properties = {'success': {'type': 'boolean'}, 'data': data, 'timestamp': {'type': 'number'}}
     if operation.envelope == 'cached':
         properties['cache_hit'] = {'type': 'boolean', 'description': "The data came from the gateway's cache."}
+    required = list(properties)
+    if marked:
+        properties['demo'] = _DEMO_FIELD
     name = f'{operation.data.__name__}Response'
-    schemas[name] = _object(properties)
+    schemas[name] = _object(properties, required)
     return _ref(name)
 
 
 def _operation(endpoint: str, path: str, schemas: dict[str, Any]) -> dict[str, Any]:
     operation = OPERATIONS[endpoint]
-    success = _success_schema(operation, schemas)
+    success = _success_schema(operation, is_marked(endpoint), schemas)
     if operation.data is str:
         responses = {'200': {'description': 'Success', 'content': {'text/plain': {'schema': success}}}}
     else:
@@ -451,7 +464,7 @@ def _operation(endpoint: str, path: str, schemas: dict[str, Any]) -> dict[str, A
     return result
 
 
-def build_spec(url_map: Any) -> dict[str, Any]:
+def build_spec(url_map: Any, demo: bool = False) -> dict[str, Any]:
     """OpenAPI document for every JSON route in a Flask URL map."""
     schemas: dict[str, Any] = {}
     paths: dict[str, Any] = {}
@@ -465,7 +478,7 @@ def build_spec(url_map: Any) -> dict[str, Any]:
     return {
         'openapi': '3.1.0',
         'info': {
-            'title': 'dhan-gateway',
+            'title': 'dhan-gateway (demo: made-up prices)' if demo else 'dhan-gateway',
             'version': __version__,
             'description': "Self-hosted REST gateway for the DhanHQ v2 API: NSE/BSE option chains with greeks, "
                            "strike by delta, expiries and OHLC candles. Unofficial: not affiliated with or endorsed "

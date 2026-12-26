@@ -11,6 +11,7 @@ GET and returns the `data` object of the gateway's response.
 """
 
 import os
+import warnings
 from datetime import date, datetime
 from typing import Any, NotRequired, TypedDict
 from urllib.parse import quote, urlsplit
@@ -302,6 +303,7 @@ class GatewayClient:
         ConfigurationError: no API key was given or found in the environment.
 
     Dates are `datetime.date` or 'YYYY-MM-DD' strings; both ends of a range are inclusive.
+    A gateway in demo mode (`dhan-gateway --demo`) serves made-up data: the client then warns once.
     Every method raises a GatewayError subclass on failure, and ValueError for a symbol,
     date or other path value that is empty, "." or "..".
     """
@@ -319,6 +321,7 @@ class GatewayClient:
         self.timeout = timeout
         self._owns_session = session is None
         self._session = session or requests.Session()
+        self._demo_warned = False
 
     def __enter__(self) -> "GatewayClient":
         return self
@@ -440,6 +443,10 @@ class GatewayClient:
             body = None
         if not isinstance(body, dict):
             body = {}
+
+        if body.get("demo") and not self._demo_warned:
+            self._demo_warned = True
+            warnings.warn("This dhan-gateway runs in demo mode: the data is made up, not market data", stacklevel=3)
 
         if not enveloped and "status" in body and status in (200, 503):
             return body
