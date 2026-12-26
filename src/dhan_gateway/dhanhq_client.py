@@ -474,6 +474,57 @@ class DhanHQClient:
         except Exception as e:
             raise DhanHQError(f"Failed to get historical data for {symbol}: {str(e)}") from e
 
+    def get_rolling_option(self, symbol: str, expiry_flag: str, expiry_code: int, offset: int, option_type: str,
+                           day: str) -> List[Dict[str, Any]]:
+        """
+        Get one day of past 1-minute option candles at a distance from the money.
+
+        Dhan has no past candles by contract: it sends whichever strike was that far from the
+        money in each minute, and says which one it was.
+
+        Args:
+            symbol: Index name
+            expiry_flag: 'WEEK' or 'MONTH'
+            expiry_code: 1 for the nearest expiry on that day, 2 for the next, 3 for the one after
+            offset: Strikes above (positive) or below (negative) the at-the-money strike
+            option_type: 'CE' or 'PE'
+            day: Date in 'YYYY-MM-DD' format
+
+        Returns:
+            One dictionary per minute with timestamp, open, high, low, close, volume, oi, strike and
+            spot; empty when Dhan has nothing
+
+        Raises:
+            DhanHQError: For API errors or a response in another shape
+        """
+        security_info = self.get_security_id(symbol)
+        if not security_info:
+            raise DhanHQError(f"Symbol {symbol} not supported")
+
+        fields = ("open", "high", "low", "close", "volume", "oi", "strike", "spot")
+        response = self._make_request("/charts/rollingoption", {
+            "securityId": security_info[0],
+            "exchangeSegment": f"{instrument_master.lookup(symbol).exchange}_FNO",
+            "instrument": "OPTIDX",
+            "interval": "1",
+            "expiryFlag": expiry_flag,
+            "expiryCode": str(expiry_code),
+            "strike": f"ATM{offset:+d}" if offset else "ATM",
+            "drvOptionType": {"CE": "CALL", "PE": "PUT"}[option_type],
+            "requiredData": list(fields),
+            "fromDate": day,
+            "toDate": day,
+        })
+        try:
+            side = response["data"].get(option_type.lower())
+            if not side or not side["timestamp"]:
+                return []
+            columns = [side[name] for name in ("timestamp", *fields)]
+            return [dict(zip(("timestamp", *fields), row, strict=True)) for row in zip(*columns, strict=True)]
+        except (AttributeError, KeyError, TypeError, ValueError) as e:
+            raise DhanHQError(f"Unexpected past option data for {symbol} ({type(e).__name__})") from e
+
+
 
 # Global client instance
 dhanhq_client = DhanHQClient()
