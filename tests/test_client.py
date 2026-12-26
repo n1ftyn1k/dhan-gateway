@@ -111,13 +111,13 @@ def test_method_request(call, path, params):
     assert kwargs["headers"]["Accept"] == "application/json"
     assert kwargs["allow_redirects"] is False
     # Past options can take the gateway most of a minute
-    assert kwargs["timeout"] == (90.0 if "past-option" in path else 30.0)
+    assert kwargs["timeout"] == (180.0 if "past-option" in path else 30.0)
 
 
 def test_a_longer_timeout_also_holds_for_past_options():
     session = make()[1]
-    GatewayClient(BASE, KEY, session=session, timeout=200).past_option("NIFTY", "2026-06-30", 25_000, "CE")
-    assert session.calls[0][1]["timeout"] == 200
+    GatewayClient(BASE, KEY, session=session, timeout=300).past_option("NIFTY", "2026-06-30", 25_000, "CE")
+    assert session.calls[0][1]["timeout"] == 300
 
 
 @pytest.mark.parametrize("symbol, quoted", [

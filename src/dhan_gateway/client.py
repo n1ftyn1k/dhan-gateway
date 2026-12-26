@@ -417,9 +417,9 @@ class GatewayClient:
         """Past candles with Greeks for one NIFTY, BANKNIFTY, FINNIFTY or SENSEX contract, since 2022.
 
         Check `gaps`: Dhan has data only near the market. Needs a gateway newer than 0.5.0; older ones
-        raise NotFoundError. An uncached fortnight takes the gateway 10 to 45 seconds, so this waits at least
-        90 seconds whatever the client's timeout. The gateway runs two such requests at a time and
-        answers more with RateLimitedError.
+        raise NotFoundError. An uncached fortnight takes the gateway 10 to 45 seconds, and longer while it
+        is busy, so this waits at least 180 seconds whatever the client's timeout. The gateway runs two
+        such requests at a time and answers more with RateLimitedError.
 
         Args:
             option_type: 'CE' or 'PE'.
@@ -429,7 +429,7 @@ class GatewayClient:
         """
         return self._get("api/v1/past-option", symbol, expiry, strike, option_type,
                          params={"from_date": from_date, "to_date": to_date, "interval": interval},
-                         timeout=max(self.timeout, 90))
+                         timeout=max(self.timeout, 180))
 
     def token_status(self) -> TokenStatus:
         """State of the gateway's Dhan token. Never contains the token itself."""

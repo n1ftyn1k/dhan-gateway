@@ -280,12 +280,15 @@ def get_past_option(
     `implied_volatility` in percent, `delta`, `gamma`, `theta` and `vega`. The last five are null where
     the price has no valid volatility.
 
-    Dhan has data only near the market: 10 strikes each side for the nearest expiry, 3 for later ones.
+    Choose the interval to keep the answer short: a day has some 26 candles of 15 minutes, or 390 of one.
+
+    Dhan has data only near the market: 10 strikes each side for the nearest weekly and the nearest monthly
+    expiry, 3 for later ones (10 until 25 November 2025).
     FINNIFTY and SENSEX contracts are covered only while they are the nearest expiry. `gaps` lists every
     period without data or trades and why. Mention gaps that matter for the question; never fill them in.
     """
     return _get(f"/past-option/{symbol}/{expiry.isoformat()}/{strike}/{option_type}",
-                {'interval': interval, **_date_params(from_date, to_date)}, at_least=90)
+                {'interval': interval, **_date_params(from_date, to_date)}, at_least=180)
 
 
 @mcp.tool(annotations=READ_ONLY)

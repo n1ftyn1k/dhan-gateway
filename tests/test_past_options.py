@@ -125,7 +125,8 @@ class TestFollowing:
         result = ask(strike=12_000)
         assert (result["count"], result["data"]) == (0, [])
         assert result["gaps"] == [{"from": "2026-06-24T09:15", "to": "2026-06-24T15:30", "reason": FAR}]
-        assert dhan.offsets == [0]
+        # The furthest strike shows that strikes are as far apart as assumed
+        assert dhan.offsets == [0, 10]
 
     def test_later_expiries_reached_ten_strikes_until_november_2025(self, dhan):
         assert ask("2025-11-25", expiry="2025-12-09", strike=10_500)["count"] == 375
@@ -133,7 +134,7 @@ class TestFollowing:
 
     def test_reach_is_three_strikes_before_the_contract_is_the_nearest(self, dhan):
         result = ask("2026-07-07", "2026-07-08", expiry="2026-07-14", strike=10_200)
-        assert [request[:2] for request in dhan.requests] == [("WEEK", 2), ("WEEK", 1), ("WEEK", 1)]
+        assert [request[:2] for request in dhan.requests] == [("WEEK", 2), ("WEEK", 2), ("WEEK", 1), ("WEEK", 1)]
         assert [gap["from"][:10] for gap in result["gaps"]] == ["2026-07-07"]
         assert result["count"] == 375
 
@@ -177,6 +178,22 @@ class TestDays:
         assert result["count"] == 375 and result["gaps"] == []
         assert clock(result["data"][-1]) == "22 15:29"
 
+    @pytest.mark.parametrize("expiry, close, count", [
+        ("2026-07-28", "15:30", 375), ("2026-08-04", "15:40", 385), ("2026-12-01", "15:40", 385),
+        ("2026-12-08", "15:45", 375)])
+    def test_expiry_days_were_as_long_as_others_until_december_2026(self, dhan, expiry, close, count):
+        dhan.close = close
+        result = ask(expiry, expiry=expiry)
+        assert result["count"] == count and result["gaps"] == []
+        assert result["data"][373]["volume"] == 50
+        assert all(candle["delta"] is None for candle in result["data"][375:])
+
+    def test_closing_trades_when_the_market_moves_in_the_last_second(self, dhan):
+        dhan.close = "15:31"
+        dhan.spot = lambda clock: 10_050 if clock == "15:30" else 10_000
+        last = ask("2023-12-27", expiry="2023-12-28")["data"][-1]
+        assert (clock(last), last["volume"], last["spot"]) == ("27 15:29", 100, 10_050)
+
     def test_closing_trades_belong_to_the_last_candle(self, dhan):
         dhan.close = "15:31"
         result = ask("2023-12-27", expiry="2023-12-28")
@@ -201,6 +218,11 @@ class TestDays:
         # The rows stamped 10:00 and 12:30 hold the closing trades
         volumes = {clock(candle): candle["volume"] for candle in result["data"]}
         assert volumes["02 09:58"] == 50 and volumes["02 09:59"] == volumes["02 12:29"] == 100
+
+    def test_hourly_candles_start_with_each_part(self, dhan):
+        result = ask("2024-03-02", expiry="2024-03-07", interval=60)
+        assert [(clock(candle), candle["volume"]) for candle in result["data"]] == [
+            ("02 09:15", 46 * 50), ("02 11:30", 61 * 50)]
 
     def test_hours_that_are_not_known_yet(self, dhan):
         # The exchanges announce the hours of Muhurat trading on 29 October 2027 shortly before
@@ -257,6 +279,12 @@ class TestThinMarkets:
         assert result["count"] == 375 and result["gaps"] == []
         assert len(dhan.requests) < 6
 
+    def test_a_short_hole_while_the_market_moves_further(self, dhan):
+        dhan.spot = lambda clock: 10_150 if "11:00" <= clock < "11:20" else 10_000
+        dhan.absent = lambda strike, clock: "11:00" <= clock < "11:20" and strike != 10_000
+        result = ask()
+        assert result["count"] == 375 and result["gaps"] == []
+
     def test_strikes_further_apart_than_today(self, dhan):
         # FINNIFTY strikes were 100 apart in early 2022
         dhan.spacing = 100
@@ -264,6 +292,29 @@ class TestThinMarkets:
         result = ask("2022-02-16", expiry="2022-02-22", symbol="FINNIFTY", strike=17_900)
         assert result["count"] == 375 and result["gaps"] == []
         assert all(candle["open"] == price(17_900, candle["timestamp"] // 60) for candle in result["data"])
+
+    def test_wide_strikes_show_in_the_furthest_position(self, dhan):
+        """The market stays near a round strike, so nothing at the money gives the spacing away."""
+        dhan.spacing = 100
+        dhan.spot = lambda clock: 17_510
+        assert ask("2022-02-16", expiry="2022-02-22", symbol="FINNIFTY", strike=18_100)["count"] == 375
+
+    def test_reasons_between_wide_strikes(self, dhan):
+        dhan.spacing = 100
+        dhan.spot = lambda clock: 17_520 if clock < "12:00" else 16_520
+        dhan.quiet = lambda strike, clock: clock >= "11:00"
+        dhan.silent = {("2022-02-16", "11:30")}
+        gaps = ask("2022-02-16", expiry="2022-02-22", symbol="FINNIFTY", strike=18_100)["gaps"]
+        assert [(gap["from"][11:], gap["reason"]) for gap in gaps] == [
+            ("11:00", UNTRADED), ("11:30", MISSING), ("11:31", UNTRADED), ("12:00", FAR)]
+
+    def test_wide_strikes_without_the_furthest_positions(self, dhan):
+        """Whether 18,100 was within reach is unknown when no strike above 17,700 has a row."""
+        dhan.spacing = 100
+        dhan.spot = lambda clock: 17_540
+        dhan.absent = lambda strike, clock: strike > 17_700
+        gaps = ask("2022-02-16", expiry="2022-02-22", symbol="FINNIFTY", strike=18_100)["gaps"]
+        assert [gap["reason"] for gap in gaps] == [MISSING]
 
     def test_a_repeated_price_is_not_a_trade(self, dhan):
         dhan.quiet = lambda strike, clock: "10:00" <= clock < "10:12"
