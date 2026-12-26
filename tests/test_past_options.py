@@ -4,15 +4,18 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from dhan_gateway import past_options
 from dhan_gateway.cache_manager import cache_manager
 from dhan_gateway.dhanhq_client import DhanHQError, dhanhq_client
-from dhan_gateway.expiries import dhan_label, expiries_from
+from dhan_gateway.expiries import CONTRACTS, dhan_label, expiries_from
 from dhan_gateway.past_options import past_option
 
 IST = ZoneInfo("Asia/Kolkata")
 FAR = "strike too far from the market"
 EARLY = "expiry too far away"
 MISSING = "no data from Dhan"
+UNTRADED = "no trade in Dhan's data"
+UNCLEAR = "cannot tell this expiry from others in Dhan's data"
 
 
 def epoch(text):
@@ -33,15 +36,20 @@ class Dhan:
 
     Attributes:
         spot: function from HH:MM to the index.
-        close: when the day's data ends.
+        opens, close: when the day's data starts and ends.
+        spacing: distance between strikes.
         silent: {(day, HH:MM)} without a candle.
+        absent: function from (strike, HH:MM) to whether the row is left out for lack of trades, as in old data.
+        quiet: function from (strike, HH:MM) to whether the last price is repeated with volume 0, as in new data.
     """
 
     def __init__(self):
         self.requests = []
         self.spot = lambda clock: 10_000
-        self.close = "15:30"
+        self.opens, self.close = "09:15", "15:30"
+        self.spacing = 50
         self.silent = set()
+        self.absent = self.quiet = lambda strike, clock: False
         self.no_data = set()
         self.fail_at = None
 
@@ -49,19 +57,22 @@ class Dhan:
         self.requests.append((flag, code, offset, option_type, day))
         if self.fail_at == len(self.requests):
             raise DhanHQError("API request failed with status 400")
-        if day in self.no_data or abs(offset) > (10 if code == 1 else 3):
+        if day in self.no_data or abs(offset) > (10 if code == 1 or day < "2025-11-26" else 3):
             return []
         rows = []
-        start, end = epoch(f"{day}T09:15") // 60, epoch(f"{day}T{self.close}") // 60
+        start, end = epoch(f"{day}T{self.opens}") // 60, epoch(f"{day}T{self.close}") // 60
         for minute in range(start, end):
             text = datetime.fromtimestamp(minute * 60, IST).strftime("%H:%M")
             if (day, text) in self.silent:
                 continue
             spot = self.spot(text)
-            strike = float((round(spot / 50) + offset) * 50)
+            strike = float((round(spot / self.spacing) + offset) * self.spacing)
+            if self.absent(strike, text):
+                continue
             value = price(strike, minute)
             rows.append({"timestamp": minute * 60, "open": value, "high": value + 1, "low": value - 1, "close": value,
-                         "volume": 50, "oi": 1000 + minute - start, "strike": strike, "spot": spot})
+                         "volume": 0 if self.quiet(strike, text) else 50, "oi": 1000 + minute - start,
+                         "strike": strike, "spot": spot})
         return rows
 
     @property
@@ -89,7 +100,7 @@ def ask(first="2026-06-24", last=None, *, strike=10_000, option_type="CE", inter
 class TestFollowing:
     def test_a_quiet_day_takes_one_request(self, dhan):
         result = ask()
-        assert dhan.requests == [("MONTH", 1, 0, "CE", "2026-06-24")]
+        assert dhan.requests == [("WEEK", 1, 0, "CE", "2026-06-24")]
         assert result["count"] == len(result["data"]) == 375
         assert result["gaps"] == []
         assert (clock(result["data"][0]), clock(result["data"][-1])) == ("24 09:15", "24 15:29")
@@ -116,6 +127,10 @@ class TestFollowing:
         assert result["gaps"] == [{"from": "2026-06-24T09:15", "to": "2026-06-24T15:30", "reason": FAR}]
         assert dhan.offsets == [0]
 
+    def test_later_expiries_reached_ten_strikes_until_november_2025(self, dhan):
+        assert ask("2025-11-25", expiry="2025-12-09", strike=10_500)["count"] == 375
+        assert ask("2025-11-26", expiry="2025-12-09", strike=10_500)["gaps"][0]["reason"] == FAR
+
     def test_reach_is_three_strikes_before_the_contract_is_the_nearest(self, dhan):
         result = ask("2026-07-07", "2026-07-08", expiry="2026-07-14", strike=10_200)
         assert [request[:2] for request in dhan.requests] == [("WEEK", 2), ("WEEK", 1), ("WEEK", 1)]
@@ -131,7 +146,7 @@ class TestFollowing:
         """The stand-in trusts the labels, so check them against the expiry list."""
         for number, expiry in zip(range(3), expiries_from("NIFTY", date(2026, 6, 24)), strict=False):
             label = dhan_label("NIFTY", expiry.day, date(2026, 6, 24))
-            assert (label.flag, label.code) == (("MONTH", 1) if expiry.monthly else ("WEEK", number + 1))
+            assert (label.flag, label.code) == ("WEEK", number + 1)
 
     def test_puts(self, dhan):
         ask(option_type="PE")
@@ -171,17 +186,32 @@ class TestDays:
         assert (last["open"], last["close"]) == tuple(
             price(10_000, epoch(f"2023-12-27T{at}") // 60) for at in ("15:29", "15:30"))
 
-    def test_a_special_session_lasts_as_long_as_dhan_has_data(self, dhan):
-        # Muhurat trading on the evening of 1 November 2024
-        dhan.silent = {("2024-11-01", f"{h:02}:{m:02}") for h in range(9, 24) for m in range(60) if h < 13}
-        result = ask("2024-11-01", expiry="2024-11-07")
-        assert result["gaps"] == []
-        assert result["data"][0]["delta"] is not None
+    def test_a_special_session_has_its_own_hours(self, dhan):
+        # Muhurat trading on 1 November 2024, 18:00 to 19:00, of which Dhan lacks the first minutes
+        dhan.opens, dhan.close = "18:12", "19:00"
+        result = ask("2024-11-01", expiry="2024-11-07", interval=15)
+        assert [clock(candle) for candle in result["data"]] == ["01 18:00", "01 18:15", "01 18:30", "01 18:45"]
+        assert result["gaps"] == [{"from": "2024-11-01T18:00", "to": "2024-11-01T18:12", "reason": MISSING}]
+        assert result["data"][-1]["delta"] is not None
+
+    def test_a_session_in_two_parts(self, dhan):
+        # 2 March 2024: 09:15 to 10:00 and 11:30 to 12:30; Dhan's data goes on in between
+        result = ask("2024-03-02", expiry="2024-03-07")
+        assert result["count"] == 45 + 60 and result["gaps"] == []
+        # The rows stamped 10:00 and 12:30 hold the closing trades
+        volumes = {clock(candle): candle["volume"] for candle in result["data"]}
+        assert volumes["02 09:58"] == 50 and volumes["02 09:59"] == volumes["02 12:29"] == 100
+
+    def test_hours_that_are_not_known_yet(self, dhan):
+        # The exchanges announce the hours of Muhurat trading on 29 October 2027 shortly before
+        assert ask("2027-10-29", expiry="2027-11-02")["gaps"] == [
+            {"from": "2027-10-29T00:00", "to": "2027-10-30T00:00", "reason": "trading hours not known"}]
+        assert dhan.requests == []
 
     def test_a_special_session_without_data(self, dhan):
         dhan.no_data = {"2024-11-01"}
         assert ask("2024-11-01", expiry="2024-11-07")["gaps"] == [
-            {"from": "2024-11-01T00:00", "to": "2024-11-02T00:00", "reason": MISSING}]
+            {"from": "2024-11-01T18:00", "to": "2024-11-01T19:00", "reason": MISSING}]
 
 
 class TestMissingData:
@@ -193,7 +223,8 @@ class TestMissingData:
             {"from": f"2026-06-24T{start}", "to": f"2026-06-24T{end}", "reason": MISSING}
             for start, end in (("09:15", "09:16"), ("11:07", "11:08"), ("15:29", "15:30"))]
 
-    def test_a_day_without_data_is_a_gap_and_is_asked_again(self, dhan):
+    def test_a_day_without_data_is_a_gap_and_is_asked_again(self, dhan, monkeypatch):
+        monkeypatch.setattr(past_options, "_today", lambda: date(2026, 6, 25))
         dhan.no_data = {"2026-06-24"}
         assert ask()["gaps"] == [{"from": "2026-06-24T09:15", "to": "2026-06-24T15:30", "reason": MISSING}]
         dhan.no_data = set()
@@ -204,6 +235,66 @@ class TestMissingData:
         dhan.fail_at = 4
         with pytest.raises(DhanHQError):
             ask("2026-06-24", "2026-06-25")
+
+
+class TestThinMarkets:
+    def test_the_strike_at_the_money_never_trades(self, dhan):
+        dhan.absent = lambda strike, clock: strike == 10_000
+        result = ask(strike=10_150)
+        assert result["count"] == 375 and result["gaps"] == []
+
+    def test_the_strike_at_the_money_stops_trading(self, dhan):
+        dhan.spot = lambda clock: 10_000 if clock < "12:00" else 10_200
+        dhan.absent = lambda strike, clock: clock >= "10:00" and strike != 10_150
+        result = ask(strike=10_150)
+        assert result["count"] == 375 and result["gaps"] == []
+
+    def test_a_short_hole_while_the_market_moves(self, dhan):
+        """The contract trades one strike below the market in the only minutes that show neither neighbour."""
+        dhan.spot = lambda clock: 10_050 if "11:00" <= clock < "11:03" else 10_000
+        dhan.absent = lambda strike, clock: "11:00" <= clock < "11:03" and strike != 10_000
+        result = ask()
+        assert result["count"] == 375 and result["gaps"] == []
+        assert len(dhan.requests) < 6
+
+    def test_strikes_further_apart_than_today(self, dhan):
+        # FINNIFTY strikes were 100 apart in early 2022
+        dhan.spacing = 100
+        dhan.spot = lambda clock: 17_510 if clock < "12:00" else 17_720
+        result = ask("2022-02-16", expiry="2022-02-22", symbol="FINNIFTY", strike=17_900)
+        assert result["count"] == 375 and result["gaps"] == []
+        assert all(candle["open"] == price(17_900, candle["timestamp"] // 60) for candle in result["data"])
+
+    def test_a_repeated_price_is_not_a_trade(self, dhan):
+        dhan.quiet = lambda strike, clock: "10:00" <= clock < "10:12"
+        result = ask()
+        assert result["count"] == 375 - 12
+        assert result["gaps"] == [{"from": "2026-06-24T10:00", "to": "2026-06-24T10:12", "reason": UNTRADED}]
+
+    def test_minutes_without_a_trade_inside_a_candle_are_no_gap(self, dhan):
+        dhan.quiet = lambda strike, clock: "10:00" <= clock < "10:12"
+        result = ask(interval=5)
+        assert result["gaps"] == [{"from": "2026-06-24T10:00", "to": "2026-06-24T10:10", "reason": UNTRADED}]
+        candle = next(candle for candle in result["data"] if clock(candle) == "24 10:10")
+        assert candle["volume"] == 150 and candle["open"] == price(10_000, epoch("2026-06-24T10:12") // 60)
+
+    def test_minutes_out_of_reach_inside_a_candle_are_a_gap(self, dhan):
+        dhan.spot = lambda clock: 10_550 if clock == "12:01" else 10_500
+        assert ask(interval=5)["gaps"] == [{"from": "2026-06-24T12:01", "to": "2026-06-24T12:02", "reason": FAR}]
+
+
+class TestExpiriesDhanMixesUp:
+    @pytest.mark.parametrize("symbol, expiry, before, nearest", [
+        ("SENSEX", "2026-06-25", "2026-06-18", "2026-06-19"),
+        ("FINNIFTY", "2026-06-30", "2026-05-26", "2026-05-27"),
+    ])
+    def test_only_the_nearest_expiry_is_certain(self, dhan, symbol, expiry, before, nearest):
+        """Dhan skips an expiry without trades when it counts, which happens for these two."""
+        dhan.spacing = CONTRACTS[symbol].strike_step
+        result = ask(before, nearest, expiry=expiry, symbol=symbol)
+        assert [(gap["from"][:10], gap["reason"]) for gap in result["gaps"]] == [(before, UNCLEAR)]
+        assert {request[-1] for request in dhan.requests} == {nearest}
+        assert result["count"] == 375
 
 
 class TestCandles:
@@ -253,10 +344,29 @@ class TestCache:
     def test_contracts_do_not_share_days(self, dhan):
         ask()
         ask(option_type="PE")
-        ask(strike=10_050)
         ask(expiry="2026-07-07")
-        assert len(dhan.requests) == 5
+        assert len(dhan.requests) == 3
         assert ask.cached is False
+
+    def test_strikes_share_what_dhan_sent(self, dhan):
+        dhan.spot = lambda clock: 10_000 if clock < "12:00" else 10_100
+        for strike in range(9_800, 10_250, 50):
+            result = ask(strike=strike)
+            assert all(candle["open"] == price(strike, candle["timestamp"] // 60) for candle in result["data"])
+        assert len(dhan.requests) == len(set(dhan.requests)) == 11
+
+    def test_nothing_is_remembered_only_once_it_is_final(self, dhan, monkeypatch):
+        """Yesterday's data may still arrive; an empty answer about last month stays empty."""
+        dhan.no_data = {"2026-06-24"}
+        monkeypatch.setattr(past_options, "_today", lambda: date(2026, 6, 25))
+        ask()
+        asked = len(dhan.requests)
+        ask()
+        assert len(dhan.requests) == 2 * asked
+        monkeypatch.setattr(past_options, "_today", lambda: date(2026, 7, 25))
+        ask()
+        ask()
+        assert len(dhan.requests) == 3 * asked
 
 
 def test_a_fortnight_spans_new_trading_hours(dhan):

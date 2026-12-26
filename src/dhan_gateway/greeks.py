@@ -5,7 +5,8 @@ from typing import NamedTuple
 
 # Reproduces the volatility Dhan reports for past option prices on most days
 RATE = 0.10
-MAX_VOLATILITY = 5.0
+# In its last minutes an option can have a volatility of many hundred percent
+MAX_VOLATILITY = 100.0
 
 
 class Option(NamedTuple):

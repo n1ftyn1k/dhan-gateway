@@ -69,6 +69,7 @@ def test_from_date_defaults_to_to_date(get):
     ("NIFTY/2026-06-30/10000/CE", {"from_date": "2026-06-16", "to_date": "2026-06-30"}, ["14 days"]),
     ("NIFTY/2026-06-30/10000/CE", {"from_date": "junk"}, ["YYYY-MM-DD"]),
     ("NIFTY/2021-12-30/17000/CE", {}, ["2022-01-01"]),
+    ("NIFTY/9999-12-28/17000/CE", {}, ["too far ahead"]),
     ("NIFTY/2022-01-06/17000/CE", {"from_date": "2021-12-31", "to_date": "2022-01-06"}, ["2022-01-01"]),
 ])
 def test_refused(get, dhan, path, query, words):
@@ -92,6 +93,24 @@ def test_stocks_are_not_covered(get, monkeypatch):
 
 def test_unknown_symbol(get):
     assert get("NIFTTY/2026-06-30/10000/CE").status_code == 404
+
+
+def test_two_requests_at_a_time(get, monkeypatch):
+    """Two long downloads leave the gateway's other threads to live data."""
+    path = "NIFTY/2026-06-30/10000/CE"
+    codes = []
+
+    def nested(*args):
+        if len(codes) < 3:
+            codes.append(None)
+            codes.append(get(path, to_date="2026-06-24"))
+        return []
+    monkeypatch.setattr(dhanhq_client, "get_rolling_option", nested)
+    assert get(path, to_date="2026-06-23").status_code == 200
+    refused = next(response for response in codes if response and response.status_code != 200)
+    assert refused.status_code == 429 and refused.headers["Retry-After"]
+    assert "past option" in refused.get_json()["error"]
+    assert get(path, to_date="2026-06-23").status_code == 200
 
 
 def test_an_error_from_dhan_is_an_error(get, monkeypatch):

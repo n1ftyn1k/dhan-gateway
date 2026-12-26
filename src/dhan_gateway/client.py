@@ -417,7 +417,9 @@ class GatewayClient:
         """Past candles with Greeks for one NIFTY, BANKNIFTY, FINNIFTY or SENSEX contract, since 2022.
 
         Check `gaps`: Dhan has data only near the market. Needs a gateway newer than 0.5.0; older ones
-        raise NotFoundError. An uncached fortnight takes the gateway some 10 to 20 seconds.
+        raise NotFoundError. An uncached fortnight takes the gateway 10 to 45 seconds, so this waits at least
+        90 seconds whatever the client's timeout. The gateway runs two such requests at a time and
+        answers more with RateLimitedError.
 
         Args:
             option_type: 'CE' or 'PE'.
@@ -426,7 +428,8 @@ class GatewayClient:
             interval: Candle size in minutes: 1, 5 (the gateway's default), 15 or 60.
         """
         return self._get("api/v1/past-option", symbol, expiry, strike, option_type,
-                         params={"from_date": from_date, "to_date": to_date, "interval": interval})
+                         params={"from_date": from_date, "to_date": to_date, "interval": interval},
+                         timeout=max(self.timeout, 90))
 
     def token_status(self) -> TokenStatus:
         """State of the gateway's Dhan token. Never contains the token itself."""
@@ -464,7 +467,8 @@ class GatewayClient:
         """The gateway's /health report, also when it says "unhealthy" (HTTP 503): check `status`."""
         return self._get("health", enveloped=False)
 
-    def _get(self, prefix: str, *segments: Any, params: dict[str, Any] | None = None, enveloped: bool = True) -> Any:
+    def _get(self, prefix: str, *segments: Any, params: dict[str, Any] | None = None, enveloped: bool = True,
+             timeout: float | None = None) -> Any:
         path = "/".join([prefix, *(_segment(s) for s in segments)])
         query = {name: _text(value) for name, value in (params or {}).items() if value is not None}
         try:
@@ -472,7 +476,7 @@ class GatewayClient:
                 f"{self.base_url}/{path}",
                 params=query,
                 headers={"X-API-Key": self._api_key, "Accept": "application/json"},
-                timeout=self.timeout,
+                timeout=timeout or self.timeout,
                 allow_redirects=False,
             )
         except requests.RequestException as e:

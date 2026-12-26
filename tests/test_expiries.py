@@ -4,7 +4,7 @@ from itertools import takewhile
 
 import pytest
 
-from dhan_gateway.expiries import CONTRACTS, Label, dhan_label, expiries_from, is_trading_day, nearest_expiries
+from dhan_gateway.expiries import CONTRACTS, Label, dhan_label, expiries_from, is_trading_day, nearest_expiries, reach
 
 
 def day(text):
@@ -75,11 +75,16 @@ class TestDhanLabel:
         ("NIFTY", "2026-12-22", "2026-12-01", None),
         # A monthly contract is the nearest month before it is the nearest week
         ("NIFTY", "2026-12-29", "2026-12-22", Label("MONTH", 1)),
+        ("NIFTY", "2026-12-29", "2026-12-23", Label("WEEK", 1)),
         ("NIFTY", "2026-12-29", "2026-11-24", Label("MONTH", 1)),
         ("NIFTY", "2026-12-29", "2026-11-23", Label("MONTH", 2)),
         ("NIFTY", "2026-12-29", "2026-09-30", Label("MONTH", 3)),
         ("NIFTY", "2026-12-29", "2026-09-29", None),
         ("BANKNIFTY", "2026-12-29", "2026-12-24", Label("MONTH", 1)),
+        # In September 2025 Dhan's nearest month for SENSEX was the wrong one, its nearest week was right
+        ("SENSEX", "2025-09-25", "2025-09-23", Label("WEEK", 1)),
+        ("BANKNIFTY", "2024-10-30", "2024-10-28", Label("WEEK", 1)),
+        ("BANKNIFTY", "2024-11-27", "2024-11-25", Label("MONTH", 1)),
         # Compared with the exchanges' files: the last expiry of a month has the month label, monthly or not
         ("NIFTY", "2025-04-30", "2025-04-22", Label("MONTH", 1)),
         ("NIFTY", "2025-04-24", "2025-04-22", Label("WEEK", 1)),
@@ -100,8 +105,9 @@ class TestDhanLabel:
     def test_label(self, symbol, expiry, on, expected):
         assert dhan_label(symbol, day(expiry), day(on)) == expected
 
-    def test_only_the_nearest_expiry_reaches_ten_strikes(self):
-        assert [Label("WEEK", 1).reach, Label("MONTH", 1).reach, Label("WEEK", 2).reach] == [10, 10, 3]
+    @pytest.mark.parametrize("on, expected", [("2025-11-25", [10, 10, 10]), ("2025-11-26", [10, 10, 3])])
+    def test_reach(self, on, expected):
+        assert [reach(label, day(on)) for label in (Label("WEEK", 1), Label("MONTH", 1), Label("WEEK", 2))] == expected
 
 
 @pytest.mark.parametrize("symbol, wrong, expected", [

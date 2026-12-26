@@ -1,9 +1,11 @@
 """Past candles of one option contract."""
 
 from datetime import date, datetime, timedelta
+from threading import BoundedSemaphore
 
 from flask import Blueprint, g, request
 
+from dhan_gateway.dhanhq_client import DhanHQRateLimitError
 from dhan_gateway.expiries import CONTRACTS, FIRST_DAY, is_trading_day, nearest_expiries
 from dhan_gateway.market_calendar import IST
 from dhan_gateway.past_options import PastOption, past_option
@@ -14,6 +16,11 @@ past_option_bp = Blueprint('past_option', __name__, url_prefix='/api/v1')
 INTERVALS = ('1', '5', '15', '60')
 DEFAULT_INTERVAL = '5'
 MAX_DAYS = 14
+# Dhan lists index options no further ahead than this
+MAX_AHEAD = timedelta(days=366)
+
+# A request can take most of a minute; the gateway's other threads stay free for live data
+_running = BoundedSemaphore(2)
 
 
 def _today() -> date:
@@ -34,6 +41,8 @@ def _expiry(text: str, symbol: str) -> date:
     expiry = parse_date(text, 'expiry')
     if expiry < FIRST_DAY:
         raise ApiError(f"Past option candles start on {FIRST_DAY}")
+    if expiry - _today() > MAX_AHEAD:
+        raise ApiError(f"The expiry {expiry} is too far ahead")
     nearest = nearest_expiries(symbol, expiry)
     if expiry not in nearest:
         raise ApiError(f"{symbol} has no expiry on {expiry}. The nearest: {', '.join(map(str, nearest))}")
@@ -89,5 +98,11 @@ def get_past_option(symbol: str, expiry: str, strike: str, option_type: str) -> 
         raise ApiError(f"interval must be one of: {', '.join(INTERVALS)} (minutes)")
     contract_expiry, contract_strike = _expiry(expiry, symbol), _strike(strike, symbol)
     first, last = _days(contract_expiry)
-    data, g.cache_hit = past_option(symbol, contract_expiry, contract_strike, option_type, first, last, int(interval))
+    if not _running.acquire(blocking=False):
+        raise DhanHQRateLimitError("Two past option requests are already running. Try again in a few seconds.", 5)
+    try:
+        data, g.cache_hit = past_option(symbol, contract_expiry, contract_strike, option_type, first, last,
+                                        int(interval))
+    finally:
+        _running.release()
     return data

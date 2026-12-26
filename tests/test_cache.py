@@ -42,3 +42,18 @@ def test_clear_pattern():
     manager.set("expiry_dates", {"dates": []}, symbol="SENSEX")
     assert manager.get_cache_stats()["total_dhanhq_keys"] == 2
     assert manager.clear_all_dhanhq() == 2
+
+
+def test_memory_stays_bounded(monkeypatch):
+    """The oldest entries make room; long backtests would otherwise fill the memory within the hour."""
+    monkeypatch.setattr(cm, "MAX_MEMORY_CHARS", 100)
+    cache = MemoryCache()
+    for number in range(5):
+        cache.setex(f"k{number}", 60, "x" * 30)
+    assert cache.keys("*") == ["k2", "k3", "k4"]
+    cache.setex("k2", 60, "y" * 30)  # written again, so now the newest
+    cache.setex("k5", 60, "x" * 30)
+    assert cache.keys("*") == ["k4", "k2", "k5"]
+    cache.delete("k2")
+    cache.setex("k6", 60, "x" * 30)
+    assert cache.keys("*") == ["k4", "k5", "k6"]

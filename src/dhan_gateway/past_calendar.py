@@ -213,7 +213,16 @@ CLOSED = frozenset(map(date.fromisoformat, '''
     2025-04-18 2025-05-01 2025-08-15 2025-08-27 2025-10-02 2025-10-22 2025-11-05 2025-12-25
 '''.split()))
 
-# Sessions at the weekend or in the evening of a holiday, some of them short
-SPECIAL = frozenset(map(date.fromisoformat, '''
-    2022-10-24 2023-11-12 2024-01-20 2024-03-02 2024-05-18 2024-11-01 2025-02-01 2025-10-21
-'''.split()))
+# Hours of the sessions at the weekend or on the evening of a holiday, from Dhan's index candles
+WHOLE_DAY = (('09:15', '15:30'),)
+SWITCHOVER_TEST = (('09:15', '10:00'), ('11:30', '12:30'))
+SPECIAL = {
+    date(2022, 10, 24): (('18:15', '19:15'),),
+    date(2023, 11, 12): (('18:15', '19:15'),),
+    date(2024, 1, 20): WHOLE_DAY,
+    date(2024, 3, 2): SWITCHOVER_TEST,
+    date(2024, 5, 18): SWITCHOVER_TEST,
+    date(2024, 11, 1): (('18:00', '19:00'),),
+    date(2025, 2, 1): WHOLE_DAY,
+    date(2025, 10, 21): (('13:45', '14:45'),),
+}

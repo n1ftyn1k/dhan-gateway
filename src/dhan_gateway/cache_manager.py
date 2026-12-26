@@ -22,11 +22,19 @@ logger = logging.getLogger(__name__)
 config = get_config()
 
 
+# Of cached JSON, which is ASCII: some 64 MB
+MAX_MEMORY_CHARS = 64_000_000
+
+
 class MemoryCache:
-    """In-process TTL cache implementing the subset of the Redis client API used here."""
+    """In-process TTL cache implementing the subset of the Redis client API used here.
+
+    Beyond `MAX_MEMORY_CHARS` the entries written longest ago make room for new ones.
+    """
 
     def __init__(self):
         self._data = {}
+        self._chars = 0
         self._lock = threading.Lock()
 
     def ping(self) -> bool:
@@ -34,8 +42,18 @@ class MemoryCache:
 
     def setex(self, key: str, ttl_seconds: int, value: str) -> bool:
         with self._lock:
+            self._drop(key)
             self._data[key] = (time.monotonic() + ttl_seconds, value)
+            self._chars += len(value)
+            while self._chars > MAX_MEMORY_CHARS:
+                self._drop(next(iter(self._data)))
         return True
+
+    def _drop(self, key: str) -> bool:
+        entry = self._data.pop(key, None)
+        if entry is not None:
+            self._chars -= len(entry[1])
+        return entry is not None
 
     def get(self, key: str) -> Optional[str]:
         with self._lock:
@@ -43,13 +61,13 @@ class MemoryCache:
             if entry is None:
                 return None
             if entry[0] <= time.monotonic():
-                del self._data[key]
+                self._drop(key)
                 return None
             return entry[1]
 
     def delete(self, *keys: str) -> int:
         with self._lock:
-            return sum(1 for key in keys if self._data.pop(key, None) is not None)
+            return sum(self._drop(key) for key in keys)
 
     def keys(self, pattern: str = "*") -> List[str]:
         now = time.monotonic()

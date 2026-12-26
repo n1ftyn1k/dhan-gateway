@@ -339,11 +339,16 @@ class TestPastOptions:
     @pytest.mark.parametrize("strike, code, empty", [
         ("ATM+10", "1", False), ("ATM+11", "1", True), ("ATM-3", "2", False), ("ATM-4", "2", True)])
     def test_reaches_as_far_as_dhan(self, at, strike, code, empty):
-        assert (self.rolling("2026-12-22", strike, code=code) is None) is empty
+        assert (self.rolling("2026-12-22", strike, code=code)["timestamp"] == []) is empty
+
+    def test_later_expiries_reached_further_until_november_2025(self, at):
+        assert self.rolling("2025-11-25", "ATM+10", code="2")["timestamp"]
+        assert self.rolling("2025-11-26", "ATM+10", code="2")["timestamp"] == []
 
     @pytest.mark.parametrize("day", ["2026-12-25", "2026-12-24", "2021-12-01"])
     def test_nothing_on_closed_or_unfinished_or_very_old_days(self, at, day):
-        assert self.rolling(day) is None
+        rows = self.rolling(day)
+        assert rows.keys() == self.rolling("2026-12-22").keys() and not any(rows.values())
 
     def test_one_contract_through_the_gateway(self, at, monkeypatch):
         from dhan_gateway.dhanhq_client import dhanhq_client

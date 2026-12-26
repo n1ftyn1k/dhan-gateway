@@ -49,13 +49,14 @@ def test_returns_one_row_per_minute(dhan):
          "oi": 1300, "strike": 10_050.0, "spot": 10_030.0}]
 
 
-@pytest.mark.parametrize("data", [{"ce": None, "pe": None}, {"ce": {name: [] for name in SIDE}}, {"ce": {}}, {}])
-def test_nothing_from_dhan_is_an_empty_list(dhan, data):
-    dhan({"data": data})
+def test_nothing_from_dhan_is_an_empty_list(dhan):
+    dhan({"data": {"ce": {name: [] for name in ("iv", *SIDE)}, "pe": None}})
     assert ask() == []
 
 
-@pytest.mark.parametrize("answer", [[], {"status": "failed"}, {"data": {"ce": {**SIDE, "close": [1.0]}}},
+@pytest.mark.parametrize("answer", [[], {"status": "failed"}, {"data": {}}, {"data": {"ce": None, "pe": SIDE}},
+                                    {"data": {"ce": {}}}, {"data": {"ce": {**SIDE, "timestamp": []}}},
+                                    {"data": {"ce": {**SIDE, "close": [1.0]}}},
                                     {"data": {"ce": {k: v for k, v in SIDE.items() if k != "spot"}}}])
 def test_an_answer_in_another_shape_is_an_error(dhan, answer):
     dhan(answer)

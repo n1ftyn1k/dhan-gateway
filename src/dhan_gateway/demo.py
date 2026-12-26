@@ -21,7 +21,7 @@ from zoneinfo import ZoneInfo
 
 from flask import Response, current_app, jsonify, request
 
-from dhan_gateway.expiries import CONTRACTS, Label, expiries_from, is_trading_day
+from dhan_gateway.expiries import CONTRACTS, Label, expiries_from, is_trading_day, reach
 from dhan_gateway.greeks import Option, black_scholes
 from dhan_gateway.market_calendar import OutsideCalendarError, market_day
 
@@ -357,11 +357,15 @@ def _leg(option: Option, previous_close: float, volatility: float, elapsed: floa
     }
 
 
-def _rolling(index: Index, side: str, day: date, flag: str, code: int, offset: int) -> dict[str, list] | None:
-    """One day of the option at a distance from the money, minute by minute; None where Dhan has no data."""
+# The columns of /charts/rollingoption
+ROLLING = ('timestamp', 'open', 'high', 'low', 'close', 'volume', 'oi', 'strike', 'spot')
+
+
+def _rolling(index: Index, side: str, day: date, flag: str, code: int, offset: int) -> dict[str, list]:
+    """One day of the option at a distance from the money, minute by minute; empty where Dhan has no data."""
     now = _now()
-    if not now.date() - HISTORY <= day <= now.date() or abs(offset) > Label(flag, code).reach:
-        return None
+    if not now.date() - HISTORY <= day <= now.date() or abs(offset) > reach(Label(flag, code), day):
+        return {name: [] for name in ROLLING}
     expiries = (expiry.day for expiry in expiries_from(index.symbol, day) if flag == 'WEEK' or expiry.monthly)
     expires = _minute(next(islice(expiries, code - 1, None)), 15, 30)
     first_strike = round(_price(index, _minute(day, 9, 15)) / index.step)
@@ -390,4 +394,4 @@ def _rolling(index: Index, side: str, day: date, flag: str, code: int, offset: i
             'strike': float(strike),
             'spot': spot,
         })
-    return {name: [row[name] for row in rows] for name in rows[0]} if rows else None
+    return {name: [row[name] for row in rows] for name in ROLLING}

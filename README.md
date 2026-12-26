@@ -171,12 +171,22 @@ The answer has `data`, a list of candles with `open`, `high`, `low`, `close`, `v
 "gaps": [{"from": "2026-12-22T09:15", "to": "2026-12-22T10:02", "reason": "strike too far from the market"}]
 ```
 
-**Check `gaps` before you trust a backtest.** Dhan has data for 10 strikes on each side of the market for the nearest weekly and the nearest monthly expiry, and 3 strikes for the two after them. When the market moves further away from your strike, there is no data until it comes back. The gateway never fills in or estimates a price; it lists each missing period in IST (`to` is exclusive) with the reason: `strike too far from the market`, `expiry too far away` or `no data from Dhan`. A candle next to a gap covers the minutes there are.
+**Check `gaps` before you trust a backtest.** The gateway never fills in or estimates a price; it lists each missing period in IST (`to` is exclusive) with the reason:
 
+| Reason | Meaning |
+|---|---|
+| `strike too far from the market` | Dhan has data for 10 strikes on each side of the market for the nearest weekly and the nearest monthly expiry, and 3 strikes for the two after them (10 until 25 November 2025). Data returns when the market does. |
+| `no trade in Dhan's data` | Nobody traded the contract. Dhan repeats the last price in such minutes; the gateway leaves it out. Minutes without a trade inside a candle that has others are not listed. |
+| `expiry too far away` | Dhan has only the three nearest weekly and monthly expiries. |
+| `cannot tell this expiry from others in Dhan's data` | FINNIFTY or SENSEX before the contract is the nearest expiry, see below. |
+| `no data from Dhan` | Nothing shows what happened to the contract. |
+| `trading hours not known` | A special session whose hours the exchanges had not announced when this version was released. |
+
+- **The right contract:** Dhan's data does not say which expiry it shows, and Dhan skips expiries that nobody traded that day when it counts "the second-nearest". We compared this with the daily files of NSE and BSE for every trading day from January 2022 to 24 December 2026: every NIFTY and BANKNIFTY expiry Dhan covers traded every day, and so did the nearest expiry of FINNIFTY and SENSEX. Dhan's data then matched those files on all of the random and special days we checked. Later FINNIFTY and SENSEX expiries did not, and their data can be another contract's; the gateway leaves those days out. Expiries that the exchanges moved are listed under their final date.
 - **Contracts:** NIFTY, BANKNIFTY, FINNIFTY and SENSEX since 2022. If the expiry was not one, the error names the nearest ones.
-- **Days:** finished days only, at most 14 (calendar) days per request. A day takes 1 to about 12 requests to Dhan, so an uncached fortnight takes some 10 to 20 seconds; the rate limiter is shared with the other candle routes. Fetched days are cached for `CACHE_OHLC_TTL`.
-- **Volatility and greeks** are computed from the candle's close with Black-Scholes, an interest rate of 10% (which reproduces Dhan's own figures on most days) and expiry at 15:30, in the units of the live chain. They are `null` when the price has no valid volatility (below its exercise value, as deep in-the-money options often are), and after 15:30, when options trade on but the index has stopped.
-- Dhan's [terms](https://dhan.co/terms-and-conditions/) restrict collecting its data for other purposes than using Dhan. The gateway keeps no archive; check the terms before you build one.
+- **Days:** finished days only, at most 14 (calendar) days per request. A day takes 1 to 21 requests to Dhan, so an uncached fortnight takes about 10 seconds, or up to 45 where trading is thin; the rate limiter is shared with the other candle routes. What Dhan sent is cached for `CACHE_OHLC_TTL` and shared by neighbouring strikes. If a client gives up waiting, ask again: the days already fetched are kept. The gateway runs two of these requests at a time and answers further ones with 429.
+- **Volatility and greeks** are computed from the candle's close with Black-Scholes, an interest rate of 10% (which reproduces Dhan's own figures on most days) and expiry at 15:30, in the units of the live chain. They are `null` when the price has no valid volatility (below its exercise value, as deep in-the-money options often are), and when the last trade was after 15:30, when options trade on but the index has stopped. Since August 2026 that includes the last 60-minute candle.
+- Dhan's [API terms](https://dhan.co/download-centre-pdf/DhanHQ_terms_and_conditions.pdf) (section 7) restrict collecting its data for purposes other than using Dhan. The gateway keeps no archive; check the terms before you build one.
 
 ### Symbols
 

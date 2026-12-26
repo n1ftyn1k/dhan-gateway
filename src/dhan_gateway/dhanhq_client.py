@@ -39,11 +39,11 @@ class DhanHQTokenError(DhanHQError):
 
 
 class DhanHQRateLimitError(DhanHQError):
-    """A daily upstream request cap is used up; the message is safe to show to clients."""
+    """Too many requests, such as a used-up daily cap; the message is safe to show to clients."""
 
     def __init__(self, message: str, retry_after: int):
         super().__init__(message)
-        # Seconds until the cap resets
+        # Seconds until the request can succeed
         self.retry_after = retry_after
 
 
@@ -516,12 +516,10 @@ class DhanHQClient:
             "toDate": day,
         })
         try:
-            side = response["data"].get(option_type.lower())
-            if not side or not side["timestamp"]:
-                return []
+            side = response["data"][option_type.lower()]
             columns = [side[name] for name in ("timestamp", *fields)]
             return [dict(zip(("timestamp", *fields), row, strict=True)) for row in zip(*columns, strict=True)]
-        except (AttributeError, KeyError, TypeError, ValueError) as e:
+        except (KeyError, TypeError, ValueError) as e:
             raise DhanHQError(f"Unexpected past option data for {symbol} ({type(e).__name__})") from e
 
 

@@ -80,8 +80,11 @@ def settings() -> tuple[str, str, float]:
     return (os.environ.get('DHAN_GATEWAY_URL') or DEFAULT_URL).rstrip('/'), api_key, timeout
 
 
-def _get(path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+def _get(path: str, params: dict[str, Any] | None = None, at_least: float = 0) -> dict[str, Any]:
     """GET a gateway API path and return the `data` of its JSON envelope.
+
+    Args:
+        at_least: Seconds to wait even if the configured timeout is shorter.
 
     Raises:
         ToolError: With a message that is safe to show to the model: it never
@@ -95,7 +98,7 @@ def _get(path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
     try:
         # Never follow a redirect: it would carry the API key to wherever it points
         response = requests.get(f"{url}/api/v1{path}", params=params, headers={'X-API-Key': api_key},
-                                timeout=timeout, allow_redirects=False)
+                                timeout=max(timeout, at_least), allow_redirects=False)
     except requests.RequestException as e:
         # str(e) carries the request URL
         raise ToolError(
@@ -278,11 +281,11 @@ def get_past_option(
     the price has no valid volatility.
 
     Dhan has data only near the market: 10 strikes each side for the nearest expiry, 3 for later ones.
-    `gaps` lists every period without data and why. Mention gaps that matter for the question; never
-    fill them in.
+    FINNIFTY and SENSEX contracts are covered only while they are the nearest expiry. `gaps` lists every
+    period without data or trades and why. Mention gaps that matter for the question; never fill them in.
     """
     return _get(f"/past-option/{symbol}/{expiry.isoformat()}/{strike}/{option_type}",
-                {'interval': interval, **_date_params(from_date, to_date)})
+                {'interval': interval, **_date_params(from_date, to_date)}, at_least=90)
 
 
 @mcp.tool(annotations=READ_ONLY)

@@ -15,6 +15,8 @@ FIRST_DAY = date(2022, 1, 1)
 # From here on the dates follow from the weekday and the market calendar
 RULE_FROM = date(2026, 1, 1)
 WEEK = timedelta(days=7)
+# Until the day before, Dhan's data reaches ten strikes from the money for every expiry
+SHORT_REACH_FROM = date(2025, 11, 26)
 
 
 class Contracts(NamedTuple):
@@ -32,6 +34,10 @@ CONTRACTS = {
 }
 
 
+# Indices whose every expiry trades every day. Of the others, only the nearest expiry has a certain label
+CERTAIN = ('NIFTY', 'BANKNIFTY')
+
+
 class Expiry(NamedTuple):
     """An expiry date; `monthly` as Dhan counts it, the last expiry in a calendar month.
 
@@ -47,10 +53,10 @@ class Label(NamedTuple):
     flag: str  # WEEK or MONTH
     code: int  # 1 is the nearest
 
-    @property
-    def reach(self) -> int:
-        """How many strikes from the money Dhan has data for, on each side."""
-        return 10 if self.code == 1 else 3
+
+def reach(label: Label, day: date) -> int:
+    """How many strikes from the money Dhan has data for on a day, on each side."""
+    return 10 if label.code == 1 or day < SHORT_REACH_FROM else 3
 
 
 def is_trading_day(day: date) -> bool:
@@ -97,16 +103,32 @@ def expiries_from(symbol: str, first: date) -> Iterator[Expiry]:
 
 
 def dhan_label(symbol: str, expiry: date, day: date) -> Label | None:
-    """What Dhan calls an expiry on a day; None if it has expired, does not exist or is too far away."""
-    listed = (other for other in _dates_from(symbol, day) if LISTED.get((symbol, other), day) <= day)
-    upcoming = list(takewhile(lambda e: e.day <= expiry, _with_months(listed)))
-    if not upcoming or upcoming[-1].day != expiry:
+    """What Dhan calls an expiry on a day; None if it has expired, does not exist or is too far away.
+
+    Dhan counts only expiries that traded that day. Until December 2026 the nearest expiry of every index
+    and all expiries of NIFTY and BANKNIFTY did so each day; see `CERTAIN`.
+    """
+    listed = _with_months(other for other in _dates_from(symbol, day) if LISTED.get((symbol, other), day) <= day)
+    upcoming = []
+    for candidate in listed:
+        upcoming.append(candidate)
+        if candidate.day >= expiry:
+            break
+    if upcoming[-1].day != expiry:
         return None
+    # The nearest week, where there are weeks: for SENSEX, Dhan's nearest month was at times the following one
+    if len(upcoming) == 1 and next(listed).day - expiry < 2 * WEEK:
+        return Label('WEEK', 1)
     if upcoming[-1].monthly:
         label = Label('MONTH', sum(e.monthly for e in upcoming))
     else:
         label = Label('WEEK', len(upcoming))
     return label if label.code <= 3 else None
+
+
+def is_certain(symbol: str, expiry: date, day: date) -> bool:
+    """Whether Dhan's label for an expiry on a day can only mean that expiry."""
+    return symbol in CERTAIN or next(expiries_from(symbol, day)).day == expiry
 
 
 def nearest_expiries(symbol: str, day: date) -> list[date]:

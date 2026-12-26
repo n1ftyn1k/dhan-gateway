@@ -52,7 +52,7 @@ ERRORS = {
     401: 'The gateway API key is missing or wrong.',
     403: 'Token actions are not available in demo mode.',
     404: 'Unknown symbol, or nothing matches the request.',
-    429: "Dhan's daily data-API cap is used up.",
+    429: "Dhan's daily data-API cap is used up, or too many past option requests are running.",
     500: 'The upstream call or the gateway itself failed.',
     503: 'The gateway has no valid Dhan access token.',
 }
@@ -277,9 +277,11 @@ _INTRADAY = f'At most {MAX_INTRADAY_DAYS} days of intraday candles per request.'
 
 _PAST_OPTION = (
     f"For {', '.join(CONTRACTS)}, from {FIRST_OPTION_DAY.year} on. At most {MAX_DAYS} days per request, finished days "
-    "only. Dhan's data reaches 10 strikes from the market for the nearest weekly and monthly expiry and 3 strikes for "
-    "the two after them. `gaps` lists every period without data and why (`to` is exclusive); prices are never filled "
-    "in. Volatility (in percent) and greeks are computed from the close, and null where that is not possible: a price "
+    "only, two requests at a time. Dhan's data reaches 10 strikes from the market for the nearest weekly and monthly "
+    "expiry and 3 strikes for the two after them (10 until 25 November 2025). FINNIFTY and SENSEX contracts are "
+    "covered only while they are the nearest expiry, because Dhan's data for later ones can be another contract's. "
+    "`gaps` lists every period without data or trades and why (`to` is exclusive); prices are never filled in. "
+    "Volatility (in percent) and greeks are computed from the close, and null where that is not possible: a price "
     "below the exercise value, or an index that has stopped for the day.")
 
 _MARKET_HOURS = (
@@ -460,7 +462,7 @@ def _operation(endpoint: str, path: str, schemas: dict[str, Any]) -> dict[str, A
     for status in sorted((*operation.errors, *(() if open_path else (401,)))):
         responses[str(status)] = _json(ERRORS[status], _schema(Error, schemas))
         if status == 429:
-            responses['429']['headers'] = {'Retry-After': {'description': 'Seconds until the cap resets.',
+            responses['429']['headers'] = {'Retry-After': {'description': 'Seconds until a retry can succeed.',
                                                            'schema': {'type': 'integer'}}}
 
     result = {

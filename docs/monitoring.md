@@ -30,7 +30,7 @@ The gateway key opens the whole API, so treat the Prometheus host as a trusted c
 | `dhan_gateway_token_last_renewal_timestamp_seconds` | gauge | `outcome` | Unix time of the last attempt with this outcome since the gateway started, 0 if there was none. |
 | `dhan_gateway_upstream_requests_total` | counter | `endpoint`, `status` | HTTP requests to Dhan, retries included. `status` is the HTTP status, `timeout`, or `error` when there was no response. |
 | `dhan_gateway_upstream_request_duration_seconds` | histogram | `endpoint` | Duration of those requests, without time spent waiting for the rate limiter. |
-| `dhan_gateway_cache_lookups_total` | counter | `type`, `result` | Cache lookups. `type` is `option_chain`, `expiry_dates`, `ohlc`, `past_option` (one lookup per day) or `underlying_price`; `result` is `hit` or `miss`. One request can do several lookups. |
+| `dhan_gateway_cache_lookups_total` | counter | `type`, `result` | Cache lookups. `type` is `option_chain`, `expiry_dates`, `ohlc`, `past_option` (one lookup per day and position) or `underlying_price`; `result` is `hit` or `miss`. One request can do several lookups. |
 | `dhan_gateway_rate_limit_requests_total` | counter | `bucket` | Requests let through by the rate limiter. `bucket` is `option_chain`, `data`, `quote` or `other`. |
 | `dhan_gateway_rate_limit_waits_total` | counter | `bucket` | Requests the rate limiter delayed. |
 | `dhan_gateway_rate_limit_wait_seconds_total` | counter | `bucket` | Time requests spent waiting. |

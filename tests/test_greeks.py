@@ -36,3 +36,10 @@ def test_an_impossible_price_has_no_volatility(price, strike, option_type):
 @pytest.mark.parametrize("spot, years", [(10_000, 0), (10_000, -1), (0, MONTH)])
 def test_no_time_or_no_index_has_no_volatility(spot, years):
     assert implied_volatility(100, spot, 10_000, years, "CE") is None
+
+
+@pytest.mark.parametrize("option_type", ["CE", "PE"])
+def test_the_last_minute_before_expiry_can_have_an_extreme_volatility(option_type):
+    minute = 1 / (365 * 24 * 60)
+    volatility = implied_volatility(30, 10_000, 10_000, minute, option_type)
+    assert 5 < volatility < 6

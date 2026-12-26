@@ -2,21 +2,23 @@
 
 Dhan's data follows a distance from the market ("two strikes above, nearest week"), so the strike and
 the expiry behind it change all the time. This module works out which positions the contract went
-through each day, fetches those, keeps the minutes that show the contract and lists the rest as gaps.
+through each day, fetches those, keeps the minutes in which the contract traded and lists the rest as gaps.
 """
 
+from collections.abc import Iterable
 from datetime import date, datetime, timedelta
 from itertools import groupby
+from operator import itemgetter
 from typing import Any, NamedTuple
 from zoneinfo import ZoneInfo
 
 from dhan_gateway.cache_manager import cache_manager
 from dhan_gateway.client import PastCandle, PastGap, PastOption
 from dhan_gateway.dhanhq_client import dhanhq_client
-from dhan_gateway.expiries import CONTRACTS, dhan_label, is_trading_day
+from dhan_gateway.expiries import CONTRACTS, Label, dhan_label, is_certain, is_trading_day, reach
 from dhan_gateway.greeks import black_scholes, implied_volatility
 from dhan_gateway.market_calendar import OutsideCalendarError, market_day
-from dhan_gateway.past_calendar import SPECIAL
+from dhan_gateway.past_calendar import SPECIAL, WHOLE_DAY
 from dhan_gateway.routes._common import cached_fetch
 
 IST = ZoneInfo('Asia/Kolkata')
@@ -25,16 +27,31 @@ EXPIRY_TIME = '15:30'
 
 TOO_FAR = 'strike too far from the market'
 TOO_EARLY = 'expiry too far away'
+UNCLEAR = "cannot tell this expiry from others in Dhan's data"
+NO_TRADE = "no trade in Dhan's data"
 NO_DATA = 'no data from Dhan'
+NO_HOURS = 'trading hours not known'
+
+# After this long, a position without data stays without
+SETTLED = timedelta(days=7)
+# With a smaller share of a day's minutes at the money, the market is too thin to follow: fetch every position
+MOSTLY = 0.9
 
 GREEKS = ('delta', 'gamma', 'theta', 'vega')
 
 
 class Session(NamedTuple):
     """Epoch seconds of a day's trading in the contract, and of the moment the index stops moving."""
-    start: int
-    end: int
+    parts: list[tuple[int, int]]
     index_close: int
+
+    @property
+    def start(self) -> int:
+        return self.parts[0][0]
+
+    @property
+    def minutes(self) -> list[int]:
+        return [minute for start, end in self.parts for minute in range(start, end, 60)]
 
 
 def past_option(symbol: str, expiry: date, strike: int, option_type: str, first: date, last: date,
@@ -59,17 +76,20 @@ def past_option(symbol: str, expiry: date, strike: int, option_type: str, first:
         if not is_trading_day(day):
             continue
         session = _session(day, expiry)
-        if dhan_label(symbol, expiry, day) is None:
-            gaps.append(_whole_day(day, session, TOO_EARLY))
+        if session is None:
+            gaps.append(_gap(_epoch(day, '00:00'), _epoch(day + timedelta(days=1), '00:00'), NO_HOURS))
             continue
-        found, cached = _cached_day(symbol, expiry, strike, option_type, day, session)
+        label = dhan_label(symbol, expiry, day)
+        if label is None or not is_certain(symbol, expiry, day):
+            gaps += _gaps(dict.fromkeys(session.minutes, TOO_EARLY if label is None else UNCLEAR))
+            continue
+        trades, missing, cached = _follow(symbol, label, strike, option_type, day, session)
         all_cached = all_cached and cached
-        if found is None:
-            gaps.append(_whole_day(day, session, NO_DATA))
-            continue
-        gaps += found['gaps']
-        candles += _candles(found['minutes'], Session(*found['session']), interval, strike, option_type,
-                            _epoch(expiry, EXPIRY_TIME))
+        # A candle with trades is whole although some of its minutes had none
+        filled = {_number(minute, session, interval) for minute in trades}
+        gaps += _gaps({minute: reason for minute, reason in missing.items()
+                       if reason != NO_TRADE or _number(minute, session, interval) not in filled})
+        candles += _candles(list(trades.values()), session, interval, strike, option_type, _epoch(expiry, EXPIRY_TIME))
     return {
         'symbol': symbol,
         'expiry': expiry.isoformat(),
@@ -84,77 +104,143 @@ def past_option(symbol: str, expiry: date, strike: int, option_type: str, first:
     }, all_cached
 
 
+def _today() -> date:
+    return datetime.now(IST).date()
+
+
 def _epoch(day: date, clock: str) -> int:
     return int(datetime.fromisoformat(f"{day}T{clock}").replace(tzinfo=IST).timestamp())
 
 
 def _session(day: date, expiry: date) -> Session | None:
-    """Trading hours on a trading day; None where they are not known."""
+    """Trading hours on a trading day; None where the exchanges have not announced them."""
     if day in SPECIAL:
-        return None
-    try:
-        hours = market_day(day)
-        start, end, index_close = hours['derivatives']['open'], hours['derivatives']['close'], hours['equity']['close']
-    except OutsideCalendarError:
-        start, end, index_close = '09:15', '15:30', '15:30'
-    if start is None or end is None or index_close is None:
-        return None
-    if day == expiry:
-        end = min(end, EXPIRY_TIME)
-    return Session(_epoch(day, start), _epoch(day, end), _epoch(day, index_close))
+        parts = SPECIAL[day]
+        index_close = parts[-1][1]
+    else:
+        try:
+            hours = market_day(day)
+            parts = ((hours['derivatives']['open'], hours['derivatives']['close']),)
+            index_close = hours['equity']['close']
+        except OutsideCalendarError:
+            parts, index_close = WHOLE_DAY, EXPIRY_TIME
+        if index_close is None:
+            return None
+        if day == expiry:
+            parts = ((parts[0][0], min(parts[0][1], EXPIRY_TIME)),)
+    return Session([(_epoch(day, start), _epoch(day, end)) for start, end in parts], _epoch(day, index_close))
 
 
-def _cached_day(symbol: str, expiry: date, strike: int, option_type: str, day: date,
-                session: Session | None) -> tuple[dict[str, Any] | None, bool]:
-    key = {'symbol': symbol, 'expiry': expiry, 'strike': strike, 'option_type': option_type, 'day': day}
-    return cached_fetch(
+def _position(symbol: str, label: Label, offset: int, option_type: str, day: date) -> tuple[list[dict[str, Any]], bool]:
+    """Dhan's rows for one position on one day, shared by all contracts that went through it.
+
+    Returns:
+        (rows, whether they came from the cache)
+    """
+    key = {'symbol': symbol, 'flag': label.flag, 'code': label.code, 'offset': offset, 'option_type': option_type,
+           'day': day}
+
+    def fetch() -> dict[str, Any]:
+        rows = dhanhq_client.get_rolling_option(symbol, *label, offset, option_type, day.isoformat())
+        # Not cached: data of the last days may still arrive
+        return {'rows': rows} if rows or _today() - day > SETTLED else {}
+
+    found, cached = cached_fetch(
         f"past_option:{':'.join(map(str, key.values()))}",
         lambda: cache_manager.get('past_option', **key),
-        lambda: _fetch_day(symbol, expiry, strike, option_type, day, session),
+        fetch,
         lambda found: cache_manager.set('past_option', found, **key),
     )
+    return found.get('rows', []), cached
 
 
-def _fetch_day(symbol: str, expiry: date, strike: int, option_type: str, day: date,
-               session: Session | None) -> dict[str, Any] | None:
-    """The contract's minutes and gaps on one day; None if Dhan has nothing for the day."""
-    label = dhan_label(symbol, expiry, day)
+def _follow(symbol: str, label: Label, strike: int, option_type: str, day: date,
+            session: Session) -> tuple[dict[int, dict[str, Any]], dict[int, str], bool]:
+    """One day of the contract.
 
-    def fetch(offset: int) -> list[dict[str, Any]]:
-        return dhanhq_client.get_rolling_option(symbol, *label, offset, option_type, day.isoformat())
+    Returns:
+        (its row by minute, the reason by minute without one, whether all of it came from the cache)
+    """
+    step, limit, minutes = CONTRACTS[symbol].strike_step, reach(label, day), session.minutes
+    positions = range(-limit, limit + 1)
+    rows: dict[int, list[dict[str, Any]]] = {}
+    at_the_money: dict[int, float] = {}
+    all_cached = regular = True
 
-    at_the_money = fetch(0)
-    if not at_the_money:
-        return None
-    step = CONTRACTS[symbol].strike_step
-    offsets = {row['timestamp']: round((strike - row['strike']) / step) for row in at_the_money}
-    rows = list(at_the_money)
-    for offset in sorted({offset for offset in offsets.values() if offset and abs(offset) <= label.reach}):
-        rows += fetch(offset)
-    if session is None:
-        times = [row['timestamp'] for row in rows]
-        session = Session(min(times), max(times) + 60, max(times) + 60)
+    def load(offsets: Iterable[int]) -> None:
+        nonlocal all_cached, regular
+        for offset in offsets:
+            if offset in rows:
+                continue
+            rows[offset], cached = _position(symbol, label, offset, option_type, day)
+            all_cached = all_cached and cached
+            for row in rows[offset]:
+                middle = at_the_money.setdefault(row['timestamp'], row['strike'] - offset * step)
+                # In earlier years some strikes were further apart, so that n positions are not n steps
+                regular = regular and abs(middle - row['spot']) <= step / 2 + 0.01 \
+                    and row['strike'] == middle + offset * step
 
-    minutes: dict[int, dict[str, Any]] = {}
-    for row in sorted((row for row in rows if row['strike'] == strike), key=lambda row: row['timestamp']):
-        if session.start <= row['timestamp'] < session.end:
-            minutes[row['timestamp']] = row
-        elif row['timestamp'] == session.end and row['volume']:
-            # Trades stamped with the closing second belong to the last minute
-            last = session.end - 60
-            minutes[last] = {**_combine([minutes[last], row] if last in minutes else [row]), 'timestamp': last}
+    load([0])
+    if sum(minute in at_the_money for minute in minutes) < MOSTLY * len(minutes):
+        load(positions)
+    while regular and (wanted := _offsets(strike, step, minutes, at_the_money) & set(positions) - rows.keys()):
+        load(sorted(wanted))
+    if not regular:
+        load(positions)
 
-    def reason(minute: int) -> str | None:
-        if minute in minutes:
-            return None
-        return TOO_FAR if abs(offsets.get(minute, 0)) > label.reach else NO_DATA
+    trades = _trades((row for found in rows.values() for row in found if row['strike'] == strike and row['volume']),
+                     session)
 
-    gaps = []
-    for why, missing in groupby(range(session.start, session.end, 60), key=reason):
-        if why:
-            times = list(missing)
-            gaps.append(_gap(times[0], times[-1] + 60, why))
-    return {'minutes': list(minutes.values()), 'gaps': gaps, 'session': session}
+    def reason(minute: int) -> str:
+        if not regular or minute not in at_the_money:
+            return NO_DATA
+        return TOO_FAR if abs(strike - at_the_money[minute]) > limit * step else NO_TRADE
+
+    return trades, {minute: reason(minute) for minute in minutes if minute not in trades}, all_cached
+
+
+def _offsets(strike: int, step: int, minutes: list[int], at_the_money: dict[int, float]) -> set[int]:
+    """The positions a strike went through, with those it may have had in minutes that show no position."""
+    wanted: set[int] = set()
+    around: list[int] = []
+    hole = False
+    for minute in minutes:
+        if minute not in at_the_money:
+            hole = True
+            continue
+        around = [*around[-1:], round((strike - at_the_money[minute]) / step)]
+        wanted.add(around[-1])
+        if hole:
+            wanted.update(range(min(around) - 1, max(around) + 2))
+        hole = False
+    if hole and around:
+        wanted.update(range(around[-1] - 1, around[-1] + 2))
+    return wanted
+
+
+def _trades(rows: Iterable[dict[str, Any]], session: Session) -> dict[int, dict[str, Any]]:
+    """The contract's rows by minute, within trading hours."""
+    trades: dict[int, dict[str, Any]] = {}
+    for row in sorted(rows, key=itemgetter('timestamp')):
+        for start, end in session.parts:
+            if start <= row['timestamp'] < end:
+                trades[row['timestamp']] = row
+            elif row['timestamp'] == end:
+                # Trades stamped with the closing second belong to the last minute
+                last = end - 60
+                trades[last] = {**_combine([trades[last], row] if last in trades else [row]), 'timestamp': last}
+    return trades
+
+
+def _gaps(missing: dict[int, str]) -> list[PastGap]:
+    """Consecutive minutes with the same reason as one gap."""
+    runs: list[list[Any]] = []
+    for minute, reason in missing.items():
+        if runs and runs[-1][1:] == [minute, reason]:
+            runs[-1][1] += 60
+        else:
+            runs.append([minute, minute + 60, reason])
+    return [_gap(*run) for run in runs]
 
 
 def _gap(start: int, end: int, reason: str) -> PastGap:
@@ -162,10 +248,9 @@ def _gap(start: int, end: int, reason: str) -> PastGap:
     return {'from': first, 'to': last, 'reason': reason}
 
 
-def _whole_day(day: date, session: Session | None, reason: str) -> PastGap:
-    if session is None:
-        return _gap(_epoch(day, '00:00'), _epoch(day + timedelta(days=1), '00:00'), reason)
-    return _gap(session.start, session.end, reason)
+def _number(minute: int, session: Session, interval: int) -> int:
+    """Which candle of the day a minute belongs to."""
+    return (minute - session.start) // (interval * 60)
 
 
 def _combine(rows: list[dict[str, Any]]) -> dict[str, Any]:
@@ -184,14 +269,13 @@ def _combine(rows: list[dict[str, Any]]) -> dict[str, Any]:
 
 def _candles(minutes: list[dict[str, Any]], session: Session, interval: int, strike: int, option_type: str,
              expires: int) -> list[PastCandle]:
-    size = interval * 60
     candles = []
-    for number, group in groupby(minutes, key=lambda row: (row['timestamp'] - session.start) // size):
+    for number, group in groupby(minutes, key=lambda row: _number(row['timestamp'], session, interval)):
         rows = list(group)
         candle = _combine(rows)
         closed = rows[-1]['timestamp'] + 60
         candles.append({
-            'timestamp': session.start + number * size,
+            'timestamp': session.start + number * interval * 60,
             **{name: candle[name] for name in ('open', 'high', 'low', 'close', 'volume')},
             'open_interest': candle['oi'],
             'spot': candle['spot'],

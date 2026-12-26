@@ -48,7 +48,7 @@ Environment variables only. The MCP server does not read `.env` files.
 | --- | --- | --- |
 | `DHAN_GATEWAY_API_KEY` | required | The gateway's `GATEWAY_API_KEY`. The server refuses to start without it. |
 | `DHAN_GATEWAY_URL` | `http://127.0.0.1:5003` | Base URL of the gateway |
-| `DHAN_GATEWAY_TIMEOUT` | `30` | Seconds to wait for the gateway. An uncached option chain can queue behind the gateway's rate limiter, so keep this well above `RATE_LIMIT_SECONDS`. |
+| `DHAN_GATEWAY_TIMEOUT` | `30` | Seconds to wait for the gateway. An uncached option chain can queue behind the gateway's rate limiter, so keep this well above `RATE_LIMIT_SECONDS`. `get_past_option` waits at least 90 seconds. |
 
 | Flag | Default | Purpose |
 | --- | --- | --- |

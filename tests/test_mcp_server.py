@@ -245,6 +245,12 @@ def test_timeout_comes_from_the_environment(gateway, monkeypatch):
     assert gateway.calls[0].request.req_kwargs["timeout"] == 7.5
 
 
+def test_past_options_get_more_time(gateway):
+    expect(gateway, "/past-option/NIFTY/2026-06-30/25000/CE", {}, {"interval": "15"})
+    call("get_past_option", {"symbol": "NIFTY", "expiry": "2026-06-30", "strike": 25000, "option_type": "CE"})
+    assert gateway.calls[0].request.req_kwargs["timeout"] == 90
+
+
 def test_default_url_and_timeout(monkeypatch):
     monkeypatch.delenv("DHAN_GATEWAY_URL")
     assert mcp_server.settings() == ("http://127.0.0.1:5003", MCP_API_KEY, 30.0)
