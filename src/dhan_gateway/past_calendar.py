@@ -194,6 +194,14 @@ EXPIRIES = {
     ''',
 }
 
+# First trading day of the weekly contracts that expired after the monthly one of the same month
+LISTED = {
+    ('BANKNIFTY', date(2024, 1, 31)): date(2023, 12, 21),
+    ('BANKNIFTY', date(2024, 4, 30)): date(2024, 3, 21),
+    ('SENSEX', date(2024, 10, 31)): date(2024, 10, 3),
+    ('NIFTY', date(2025, 4, 30)): date(2025, 3, 21),
+}
+
 # Weekdays without trading
 CLOSED = frozenset(map(date.fromisoformat, '''
     2022-01-26 2022-03-01 2022-03-18 2022-04-14 2022-04-15 2022-05-03 2022-08-09 2022-08-15

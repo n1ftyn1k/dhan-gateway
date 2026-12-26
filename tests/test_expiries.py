@@ -87,6 +87,12 @@ class TestDhanLabel:
         ("BANKNIFTY", "2024-01-31", "2024-01-05", Label("MONTH", 1)),
         ("BANKNIFTY", "2024-01-25", "2024-01-05", Label("WEEK", 3)),
         ("SENSEX", "2024-10-31", "2024-10-24", Label("MONTH", 1)),
+        # ... from the day it was listed
+        ("NIFTY", "2025-04-30", "2025-03-21", Label("MONTH", 2)),
+        ("NIFTY", "2025-04-30", "2025-03-20", None),
+        ("NIFTY", "2025-04-24", "2025-03-20", Label("MONTH", 2)),
+        ("NIFTY", "2025-04-24", "2025-02-19", Label("MONTH", 3)),
+        ("BANKNIFTY", "2024-04-24", "2024-03-15", Label("MONTH", 2)),
         # Not an expiry, or already expired
         ("NIFTY", "2026-12-23", "2026-12-22", None),
         ("NIFTY", "2026-12-22", "2026-12-23", None),

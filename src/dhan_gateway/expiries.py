@@ -1,13 +1,13 @@
 """Expiry dates of index options since 2022, and the names Dhan's past option data has for them."""
 
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from datetime import date, timedelta
 from functools import lru_cache
 from itertools import pairwise, takewhile
 from typing import NamedTuple
 
 from dhan_gateway.market_calendar import OutsideCalendarError, market_day
-from dhan_gateway.past_calendar import CLOSED, EXPIRIES, SPECIAL
+from dhan_gateway.past_calendar import CLOSED, EXPIRIES, LISTED, SPECIAL
 
 TUESDAY, THURSDAY = 1, 3
 # Dhan's past option data starts here
@@ -87,15 +87,19 @@ def _dates_from(symbol: str, first: date) -> Iterator[date]:
         nominal += WEEK
 
 
+def _with_months(days: Iterable[date]) -> Iterator[Expiry]:
+    return (Expiry(day, monthly=day.month != following.month) for day, following in pairwise(days))
+
+
 def expiries_from(symbol: str, first: date) -> Iterator[Expiry]:
     """The expiries of an index on and after a day, without end."""
-    for day, following in pairwise(_dates_from(symbol, first)):
-        yield Expiry(day, monthly=day.month != following.month)
+    return _with_months(_dates_from(symbol, first))
 
 
 def dhan_label(symbol: str, expiry: date, day: date) -> Label | None:
     """What Dhan calls an expiry on a day; None if it has expired, does not exist or is too far away."""
-    upcoming = list(takewhile(lambda e: e.day <= expiry, expiries_from(symbol, day)))
+    listed = (other for other in _dates_from(symbol, day) if LISTED.get((symbol, other), day) <= day)
+    upcoming = list(takewhile(lambda e: e.day <= expiry, _with_months(listed)))
     if not upcoming or upcoming[-1].day != expiry:
         return None
     if upcoming[-1].monthly:
