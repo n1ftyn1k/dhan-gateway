@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The in-memory cache holds at most some 64 MB; beyond that the oldest entries make room. Redis is not affected.
-- The demo computes option prices and greeks with an interest rate of 10% instead of 6%, like past options; and it closes on the holidays since 2022. Its made-up prices differ from 0.5.0.
+- The demo computes option prices and greeks with an interest rate of 10% instead of 6%, like past options, and it closes on the holidays since 2022. Its made-up prices differ from 0.5.0.
 - The README is a short introduction; endpoints, settings, past options and the Python client have their own pages in `docs/`, and the security notes are in `SECURITY.md`. Its links work on PyPI too.
 
 ## [0.5.0] - 2026-12-26
