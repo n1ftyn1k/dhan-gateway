@@ -25,10 +25,10 @@ class TestExpiries:
         assert expiries("BANKNIFTY", "2024-11-01", "2025-01-31") == [
             "2024-11-06", "2024-11-13", "2024-11-27*", "2024-12-24*", "2025-01-30*"]
 
-    def test_a_weekly_can_expire_after_the_monthly_in_the_same_month(self):
-        # 1 May 2025 was a holiday
+    def test_the_last_expiry_of_a_month_counts_as_monthly(self):
+        """As Dhan counts: the April 2025 monthly was the 24th, then a holiday moved a weekly to the 30th."""
         assert expiries("NIFTY", "2025-04-17", "2025-05-08") == [
-            "2025-04-17", "2025-04-24*", "2025-04-30", "2025-05-08"]
+            "2025-04-17", "2025-04-24", "2025-04-30*", "2025-05-08"]
 
     def test_from_the_table_to_the_rule(self):
         assert expiries("NIFTY", "2025-12-30", "2026-01-13") == ["2025-12-30*", "2026-01-06", "2026-01-13"]
@@ -80,7 +80,13 @@ class TestDhanLabel:
         ("NIFTY", "2026-12-29", "2026-09-30", Label("MONTH", 3)),
         ("NIFTY", "2026-12-29", "2026-09-29", None),
         ("BANKNIFTY", "2026-12-29", "2026-12-24", Label("MONTH", 1)),
-        ("NIFTY", "2025-04-30", "2025-04-25", Label("WEEK", 1)),
+        # Compared with the exchanges' files: the last expiry of a month has the month label, monthly or not
+        ("NIFTY", "2025-04-30", "2025-04-22", Label("MONTH", 1)),
+        ("NIFTY", "2025-04-24", "2025-04-22", Label("WEEK", 1)),
+        ("NIFTY", "2025-05-29", "2025-04-22", Label("MONTH", 2)),
+        ("BANKNIFTY", "2024-01-31", "2024-01-05", Label("MONTH", 1)),
+        ("BANKNIFTY", "2024-01-25", "2024-01-05", Label("WEEK", 3)),
+        ("SENSEX", "2024-10-31", "2024-10-24", Label("MONTH", 1)),
         # Not an expiry, or already expired
         ("NIFTY", "2026-12-23", "2026-12-22", None),
         ("NIFTY", "2026-12-22", "2026-12-23", None),

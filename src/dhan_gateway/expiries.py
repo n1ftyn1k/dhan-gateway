@@ -3,7 +3,7 @@
 from collections.abc import Iterator
 from datetime import date, timedelta
 from functools import lru_cache
-from itertools import takewhile
+from itertools import pairwise, takewhile
 from typing import NamedTuple
 
 from dhan_gateway.market_calendar import OutsideCalendarError, market_day
@@ -33,6 +33,11 @@ CONTRACTS = {
 
 
 class Expiry(NamedTuple):
+    """An expiry date; `monthly` as Dhan counts it, the last expiry in a calendar month.
+
+    That is not always the exchange's monthly contract: a holiday on the first of a month can move a
+    weekly expiry to the end of the month before.
+    """
     day: date
     monthly: bool
 
@@ -59,33 +64,33 @@ def is_trading_day(day: date) -> bool:
 
 
 @lru_cache
-def _listed(symbol: str) -> tuple[Expiry, ...]:
+def _listed(symbol: str) -> tuple[date, ...]:
     """The expiries before `RULE_FROM`."""
-    found = []
-    for line in EXPIRIES[symbol].strip().splitlines():
-        month, days = line.split(':')
-        found += [Expiry(date.fromisoformat(f"{month.strip()}-{day.rstrip('*')}"), day.endswith('*'))
-                  for day in days.split()]
-    return tuple(found)
+    months = (line.split(':') for line in EXPIRIES[symbol].strip().splitlines())
+    return tuple(date.fromisoformat(f'{month.strip()}-{day}') for month, days in months for day in days.split())
 
 
-def expiries_from(symbol: str, first: date) -> Iterator[Expiry]:
-    """The expiries of an index on and after a day, without end."""
-    yield from (expiry for expiry in _listed(symbol) if expiry.day >= first)
+def _dates_from(symbol: str, first: date) -> Iterator[date]:
+    yield from (day for day in _listed(symbol) if day >= first)
 
     contracts = CONTRACTS[symbol]
     first = max(first, RULE_FROM)
     nominal = first + timedelta(days=(contracts.weekday - first.weekday()) % 7)
     while True:
-        monthly = (nominal + WEEK).month != nominal.month
-        if monthly or contracts.weekly:
+        if contracts.weekly or (nominal + WEEK).month != nominal.month:
             # An expiry on a holiday moves to the trading day before it
             day = nominal
             while not is_trading_day(day):
                 day -= timedelta(days=1)
             if day >= first:
-                yield Expiry(day, monthly)
+                yield day
         nominal += WEEK
+
+
+def expiries_from(symbol: str, first: date) -> Iterator[Expiry]:
+    """The expiries of an index on and after a day, without end."""
+    for day, following in pairwise(_dates_from(symbol, first)):
+        yield Expiry(day, monthly=day.month != following.month)
 
 
 def dhan_label(symbol: str, expiry: date, day: date) -> Label | None:
