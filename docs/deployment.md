@@ -131,6 +131,22 @@ cd /opt/dhan-gateway && sudo -u dhan-gateway venv/bin/dhan-token status
 
 Note: systemd's `EnvironmentFile` does not strip inline comments; keep comments on their own lines, as in `.env.example`.
 
+## Demo mode
+
+`dhan-gateway --demo` (0.5.0 and newer) runs the real gateway on made-up prices: no Dhan account, no `.env`, and nothing is sent to Dhan. The API key is `demo-key-for-made-up-prices-only`.
+
+The demo knows NIFTY, BANKNIFTY, FINNIFTY and SENSEX. Prices are deliberately far from the real ones (NIFTY is near 10,000), move during market hours, and every response with made-up data carries `"demo": true`. Do not use them for trading or backtesting. Token renewal is switched off. A demo ignores the credentials, database and notification settings of a real installation, and no setting can turn a real gateway into a demo.
+
+To see what the cache saves, request the same option chain ten times and ask the gateway how many requests would have gone to Dhan:
+
+```bash
+export KEY=demo-key-for-made-up-prices-only
+
+for i in $(seq 10); do curl -s -o /dev/null -H "X-API-Key: $KEY" http://127.0.0.1:5003/api/v1/option-chain/NIFTY; done
+curl -s -H "X-API-Key: $KEY" http://127.0.0.1:5003/metrics/prometheus | grep 'requests_total{endpoint="/optionchain",status="200"}'
+# dhan_gateway_upstream_requests_total{endpoint="/optionchain",status="200"} 1.0
+```
+
 ## Operations
 
 | Task | How |

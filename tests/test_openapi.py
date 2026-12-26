@@ -86,9 +86,9 @@ class TestDocument:
         open_paths = {path for (_, path), operation in _operations(spec).items() if operation.get("security") == []}
         assert open_paths == {"/health", "/liveness", "/ready"}
 
-    def test_readme_endpoint_table_matches(self, spec):
-        readme = (Path(__file__).parent.parent / "README.md").read_text()
-        rows = re.findall(r"^\| (GET|POST) \| `([^`?]+)", readme, re.M)
+    def test_endpoint_table_matches(self, spec):
+        page = (Path(__file__).parent.parent / "docs" / "api.md").read_text()
+        rows = re.findall(r"^\| (GET|POST) \| `([^`?]+)", page, re.M)
         table = {(method, path) for method, path in rows if not path.startswith("/auth/") and path not in BROWSER_PATHS}
         assert table == set(_operations(spec))
 

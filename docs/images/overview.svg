@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 330" width="920" height="330" font-family="-apple-system, 'Segoe UI', Roboto, 'Liberation Sans', Arial, sans-serif" font-size="15" fill="#1f2937">
+  <title>Without and with dhan-gateway</title>
+  <defs>
+    <marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#15803d"/></marker>
+    <marker id="r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#b91c1c"/></marker>
+  </defs>
+  <rect x="1" y="1" width="918" height="328" rx="12" fill="#ffffff" stroke="#d1d5db"/>
+  <line x1="390" y1="24" x2="390" y2="306" stroke="#e5e7eb"/>
+
+  <text x="28" y="40" font-size="17" font-weight="600">Without a gateway</text>
+  <g fill="#f3f4f6" stroke="#9ca3af">
+    <rect x="28" y="66" width="130" height="42" rx="8"/><rect x="28" y="130" width="130" height="42" rx="8"/><rect x="28" y="194" width="130" height="42" rx="8"/>
+    <rect x="282" y="116" width="80" height="70" rx="8"/>
+  </g>
+  <g text-anchor="middle">
+    <text x="93" y="92">Trading bot</text><text x="93" y="156">Notebook</text><text x="93" y="220">Dashboard</text>
+    <text x="322" y="156" font-weight="600">Dhan</text>
+  </g>
+  <g stroke-width="2" fill="none">
+    <path d="M160 87L278 134" stroke="#b91c1c" stroke-dasharray="5 5" marker-end="url(#r)"/>
+    <path d="M160 151L278 151" stroke="#b91c1c" stroke-dasharray="5 5" marker-end="url(#r)"/>
+    <path d="M160 215L278 168" stroke="#15803d" marker-end="url(#g)"/>
+  </g>
+  <g font-weight="700" fill="#b91c1c" font-size="20" text-anchor="middle"><text x="219" y="117">&#215;</text><text x="219" y="158">&#215;</text></g>
+  <text x="28" y="274">Each new login ends the others' tokens.</text>
+  <text x="28" y="298">Together they hit Dhan's rate limits.</text>
+
+  <text x="418" y="40" font-size="17" font-weight="600">With dhan-gateway</text>
+  <g fill="#f3f4f6" stroke="#9ca3af">
+    <rect x="418" y="56" width="130" height="38" rx="8"/><rect x="418" y="106" width="130" height="38" rx="8"/><rect x="418" y="156" width="130" height="38" rx="8"/><rect x="418" y="206" width="130" height="38" rx="8"/>
+    <rect x="812" y="116" width="80" height="70" rx="8"/>
+  </g>
+  <rect x="604" y="78" width="152" height="146" rx="10" fill="#ecfdf5" stroke="#15803d" stroke-width="2"/>
+  <g text-anchor="middle">
+    <text x="483" y="80">Trading bot</text><text x="483" y="130">Notebook</text><text x="483" y="180">Dashboard</text><text x="483" y="230">Claude</text>
+    <text x="680" y="106" font-weight="600">dhan-gateway</text>
+    <g font-size="14"><text x="680" y="138">one token,</text><text x="680" y="157">renewed daily</text><text x="680" y="184">shared cache</text><text x="680" y="208">Dhan's rate limits</text></g>
+    <text x="852" y="156" font-weight="600">Dhan</text>
+  </g>
+  <g stroke="#15803d" stroke-width="2" fill="none">
+    <path d="M550 75L600 112" marker-end="url(#g)"/><path d="M550 125L600 138" marker-end="url(#g)"/><path d="M550 175L600 164" marker-end="url(#g)"/><path d="M550 225L600 190" marker-end="url(#g)"/>
+    <path d="M758 151L808 151" marker-end="url(#g)"/>
+  </g>
+  <text x="418" y="274">Your programs need one API key, never your PIN.</text>
+  <text x="418" y="298">Ten of them on one option chain: one request a minute.</text>
+</svg>

@@ -1,5 +1,7 @@
 # MCP server (`dhan-gateway-mcp`)
 
+[![dhan-gateway MCP server](https://glama.ai/mcp/servers/n1ftyn1k/dhan-gateway/badges/score.svg)](https://glama.ai/mcp/servers/n1ftyn1k/dhan-gateway)
+
 `dhan-gateway-mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server that lets AI assistants (Claude Desktop, Claude Code and other MCP clients) read market data from your gateway: option chains with greeks, expiries, spot prices, OHLC candles and the token status.
 
 It is a thin client, not part of the gateway process. Every tool is one authenticated `GET` against the gateway's HTTP API, so assistants share the same Dhan token, cache and rate limiter as all your other clients, and never see a Dhan credential. All tools are read-only: nothing can renew or replace the token, place an order or change gateway state.
@@ -8,9 +10,11 @@ It is a thin client, not part of the gateway process. Every tool is one authenti
 MCP client (Claude)  --stdio-->  dhan-gateway-mcp  --HTTP + X-API-Key-->  dhan-gateway  -->  DhanHQ
 ```
 
+The server is listed in the [official MCP Registry](https://registry.modelcontextprotocol.io) as `io.github.n1ftyn1k/dhan-gateway` and on [Glama](https://glama.ai/mcp/servers/n1ftyn1k/dhan-gateway), where you can browse its tools and quality score and try it in the [MCP Inspector](https://glama.ai/mcp/inspector).
+
 ## Prerequisites
 
-- A running dhan-gateway that the MCP server can reach (see the [quickstart](../README.md#60-second-quickstart)), with a valid token: `curl -H "X-API-Key: $KEY" http://127.0.0.1:5003/api/v1/auth/status`.
+- A running dhan-gateway that the MCP server can reach (see the [quickstart](../README.md#quickstart)), with a valid token: `curl -H "X-API-Key: $KEY" http://127.0.0.1:5003/api/v1/auth/status`.
 - Its `GATEWAY_API_KEY`.
 - Python 3.11+ on the machine that runs the MCP client. It does not have to be the gateway's machine; in that case reach the gateway through an SSH tunnel or your authenticating reverse proxy.
 
@@ -159,8 +163,9 @@ One-time setup: on PyPI, add a [pending trusted publisher](https://docs.pypi.org
 
 Each release:
 
-1. Bump the four version strings and push the `vX.Y.Z` tag. `release.yml` publishes `dhan-gateway`, then `dhan-gateway-mcp`.
-2. Once both are on PyPI, publish the manifest from the repository root with the registry's [`mcp-publisher`](https://github.com/modelcontextprotocol/registry) CLI:
+1. Remove the "from x.y" remarks in the README that this release makes true.
+2. Bump the four version strings and push the `vX.Y.Z` tag. `release.yml` publishes `dhan-gateway`, then `dhan-gateway-mcp`.
+3. Once both are on PyPI, publish the manifest from the repository root with the registry's [`mcp-publisher`](https://github.com/modelcontextprotocol/registry) CLI:
 
    ```bash
    mcp-publisher login github

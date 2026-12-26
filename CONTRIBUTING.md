@@ -61,7 +61,7 @@ packages/dhan-gateway-mcp/   companion distribution: the `dhan-gateway-mcp` comm
 - New routes are protected by the API key automatically. Do not add paths to `OPEN_PATHS` in `security.py` without discussion.
 - Keep it small: minimal dependencies, no speculative abstractions, match the surrounding style.
 - Must work on both SQLite and PostgreSQL: no dialect-specific SQL.
-- Update `README.md`, `.env.example` and `CHANGELOG.md` when behaviour or configuration changes.
+- Update the page in `docs/` (the README only when it changes what a newcomer sees), `.env.example` and `CHANGELOG.md` when behaviour or configuration changes.
 
 ## Commits and pull requests
 

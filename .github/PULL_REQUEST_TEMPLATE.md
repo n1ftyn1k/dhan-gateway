@@ -11,6 +11,6 @@
 - [ ] `ruff check .` and `pytest -q` pass
 - [ ] Tests added or updated for the change
 - [ ] No tokens, PINs, TOTP secrets/codes or API keys in code, logs, tests or screenshots
-- [ ] Docs updated (`README.md`, `.env.example`, `docs/`) if behaviour or configuration changed
+- [ ] Docs updated (`docs/`, `.env.example`, `README.md`) if behaviour or configuration changed
 - [ ] `CHANGELOG.md` updated under "Unreleased"
 - [ ] Commit messages follow Conventional Commits (`feat:`, `fix:`, `docs:`, ...)
