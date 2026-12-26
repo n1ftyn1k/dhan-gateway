@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from dhan_gateway import demo
+from dhan_gateway import demo, greeks
 
 IST = ZoneInfo("Asia/Kolkata")
 NIFTY, BANKNIFTY, FINNIFTY, SENSEX = 13, 25, 27, 51
@@ -208,7 +208,7 @@ class TestChain:
             expiry = datetime(2026, 12, 24 if spot > 25000 else 29, 15, 30, tzinfo=IST)
             years = (expiry - NOON.replace(second=0)).total_seconds() / (365 * 86400)
             for strike, call, put in rows:
-                parity = spot - strike * math.exp(-demo.RATE * years)
+                parity = spot - strike * math.exp(-greeks.RATE * years)
                 if min(call["last_price"], put["last_price"]) > 0.05:  # not lifted to the smallest price
                     assert call["last_price"] - put["last_price"] == pytest.approx(parity, abs=0.15)
 

@@ -20,6 +20,7 @@ from zoneinfo import ZoneInfo
 
 from flask import Response, current_app, jsonify, request
 
+from dhan_gateway.greeks import Option, black_scholes
 from dhan_gateway.market_calendar import OutsideCalendarError, market_day
 
 IST = ZoneInfo('Asia/Kolkata')
@@ -32,7 +33,6 @@ HISTORY = timedelta(days=5 * 365)
 # The gateway caches expiry lists for an hour, so it can ask for a chain that has left the list
 EXPIRED_CHAINS_KEPT = timedelta(days=7)
 STRIKES_EACH_SIDE = 40
-RATE = 0.06
 TICK = 0.05
 LOT = 50
 
@@ -261,41 +261,6 @@ def _expiries(index: Index, today: date) -> list[date]:
         if day >= today:
             month_ends.append(day)
     return sorted({*weeklies, *month_ends})
-
-
-class Option(NamedTuple):
-    price: float
-    delta: float
-    gamma: float
-    theta: float
-    vega: float
-
-
-def black_scholes(spot: float, strike: float, years: float, volatility: float) -> tuple[Option, Option]:
-    """(call, put) in Dhan's units: theta per day, vega per percentage point of volatility."""
-    deviation = volatility * math.sqrt(years)
-    d1 = (math.log(spot / strike) + (RATE + volatility ** 2 / 2) * years) / deviation
-    d2 = d1 - deviation
-    density = math.exp(-d1 ** 2 / 2) / math.sqrt(math.tau)
-    discounted = strike * math.exp(-RATE * years)
-    gamma, vega = density / (spot * deviation), spot * density * math.sqrt(years) / 100
-    decay = -spot * density * volatility / (2 * math.sqrt(years))
-
-    def leg(sign: int) -> Option:
-        in_the_money = _normal_cdf(sign * d2)
-        return Option(
-            price=sign * (spot * _normal_cdf(sign * d1) - discounted * in_the_money),
-            delta=sign * _normal_cdf(sign * d1),
-            gamma=gamma,
-            theta=(decay - sign * RATE * discounted * in_the_money) / 365,
-            vega=vega,
-        )
-
-    return leg(1), leg(-1)
-
-
-def _normal_cdf(x: float) -> float:
-    return math.erfc(-x / math.sqrt(2)) / 2
 
 
 def _volatility(index: Index, spot: float, strike: float, years: float) -> float:
