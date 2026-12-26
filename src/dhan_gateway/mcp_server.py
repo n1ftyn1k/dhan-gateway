@@ -280,6 +280,8 @@ def get_past_option(
     `implied_volatility` in percent, `delta`, `gamma`, `theta` and `vega`. The last five are null where
     the price has no valid volatility.
 
+    A gateway older than 0.6.0 answers "Endpoint not found".
+
     Choose the interval to keep the answer short: a day has some 26 candles of 15 minutes, or 390 of one.
 
     Dhan has data only near the market: 10 strikes each side for the nearest weekly and the nearest monthly

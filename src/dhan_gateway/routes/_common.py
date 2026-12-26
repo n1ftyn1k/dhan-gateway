@@ -6,6 +6,7 @@ import time
 from datetime import date, datetime
 from functools import wraps
 from typing import Any, Callable, Optional, Tuple
+from weakref import WeakValueDictionary
 
 from flask import g, jsonify, request
 
@@ -100,7 +101,8 @@ def api_endpoint(view: Callable) -> Callable:
     return wrapper
 
 
-_flight_locks = {}
+# A lock lives as long as a request holds or awaits it
+_flight_locks: WeakValueDictionary[str, threading.Lock] = WeakValueDictionary()
 _flight_locks_guard = threading.Lock()
 
 
@@ -131,7 +133,4 @@ def cached_fetch(key: str, read_cache: Callable[[], Optional[Any]], fetch: Calla
         data = fetch()
         if data:
             write_cache(data)
-        # Whoever still waits holds the lock object; later requests find the cache filled
-        with _flight_locks_guard:
-            _flight_locks.pop(key, None)
         return data, False

@@ -316,6 +316,14 @@ class TestThinMarkets:
         gaps = ask("2022-02-16", expiry="2022-02-22", symbol="FINNIFTY", strike=18_100)["gaps"]
         assert [gap["reason"] for gap in gaps] == [MISSING]
 
+    def test_wide_strikes_and_an_empty_position(self, dhan):
+        """The position to expect with strikes 50 apart is empty; the contract is elsewhere, all day."""
+        dhan.spacing = 100
+        dhan.spot = lambda clock: 17_510
+        dhan.absent = lambda strike, clock: strike > 17_900
+        result = ask("2022-02-16", expiry="2022-02-22", symbol="FINNIFTY", strike=17_900)
+        assert result["count"] == 375 and result["gaps"] == []
+
     def test_a_repeated_price_is_not_a_trade(self, dhan):
         dhan.quiet = lambda strike, clock: "10:00" <= clock < "10:12"
         result = ask()

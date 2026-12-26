@@ -25,7 +25,7 @@ Dhan allows one active token per account, and it expires after 24 hours. The opt
 | Daily candles of an index or F&O stock | `/api/v1/ohlc/daily/NIFTY` |
 | Candles of 1 to 60 minutes | `/api/v1/ohlc/intraday/NIFTY?interval=15` |
 | Whether the market is open, and the next trading day | `/api/v1/market/status` |
-| Past candles with Greeks of one NIFTY, BANKNIFTY, FINNIFTY or SENSEX option, since 2022 ([coverage and gaps](https://github.com/n1ftyn1k/dhan-gateway/blob/main/docs/past-options.md)) | `/api/v1/past-option/NIFTY/<expiry>/<strike>/CE?from_date=...&to_date=...` |
+| Past candles with Greeks of one NIFTY, BANKNIFTY, FINNIFTY or SENSEX option, since 2022 (SENSEX: May 2023; [coverage and gaps](https://github.com/n1ftyn1k/dhan-gateway/blob/main/docs/past-options.md)) | `/api/v1/past-option/NIFTY/<expiry>/<strike>/CE?from_date=...&to_date=...` |
 
 Also spot prices, symbol search and Prometheus metrics: [all endpoints](https://github.com/n1ftyn1k/dhan-gateway/blob/main/docs/api.md). It cannot place orders.
 
