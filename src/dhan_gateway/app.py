@@ -45,6 +45,7 @@ def create_app(start_scheduler: bool = True):
     from dhan_gateway.routes.market import market_bp
     from dhan_gateway.routes.ohlc import ohlc_bp
     from dhan_gateway.routes.option_chain import option_chain_bp
+    from dhan_gateway.routes.past_option import past_option_bp
     from dhan_gateway.routes.symbols import symbols_bp
     from dhan_gateway.security import require_api_key
     from dhan_gateway.token_manager import token_manager
@@ -81,6 +82,7 @@ def create_app(start_scheduler: bool = True):
 
     app.register_blueprint(option_chain_bp)
     app.register_blueprint(ohlc_bp)
+    app.register_blueprint(past_option_bp)
     app.register_blueprint(symbols_bp)
     app.register_blueprint(market_bp)
     app.register_blueprint(auth_bp)

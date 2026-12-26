@@ -20,15 +20,19 @@ from dhan_gateway.client import (
     MarketStatus,
     Ohlc,
     OptionChain,
+    PastOption,
     StrikeByDelta,
     SymbolSearch,
     TokenStatus,
     UnderlyingPrice,
 )
 from dhan_gateway.demo import is_marked
+from dhan_gateway.expiries import CONTRACTS
+from dhan_gateway.expiries import FIRST_DAY as FIRST_OPTION_DAY
 from dhan_gateway.instruments import INDEX, STOCK
 from dhan_gateway.market_calendar import FIRST_DAY, LAST_DAY
 from dhan_gateway.routes.ohlc import DAILY, INTRADAY_INTERVALS, MAX_INTRADAY_DAYS
+from dhan_gateway.routes.past_option import DEFAULT_INTERVAL, INTERVALS, MAX_DAYS
 from dhan_gateway.routes.symbols import MAX_RESULTS
 from dhan_gateway.security import OPEN_PATHS
 
@@ -231,7 +235,8 @@ _CALENDAR_YEARS = f'The calendar covers {FIRST_DAY.year} to {LAST_DAY.year}.'
 PATH_PARAMETERS = {
     'symbol': ({'type': 'string', 'examples': ['NIFTY']},
                "An index or F&O stock in Dhan's instrument master. Case, spaces, hyphens and underscores are ignored."),
-    'expiry': (DATE, 'Expiry date; `/api/v1/expiry-dates/{symbol}` lists the valid ones.'),
+    'expiry': (DATE, 'Expiry date; `/api/v1/expiry-dates/{symbol}` lists the coming ones.'),
+    'strike': ({'type': 'integer', 'minimum': 1, 'examples': [25000]}, 'Strike price.'),
     'target_delta': ({'type': 'number', 'examples': [0.3]},
                      'A decimal, 0 < |delta| <= 1: 0.3 means "30 delta". The sign is ignored.'),
     'option_type': ({'type': 'string', 'enum': ['CE', 'PE']}, 'Call (CE) or put (PE).'),
@@ -269,6 +274,13 @@ class Operation:
 _OPTION_ERRORS = (400, 404, 500, 503)
 _OHLC_ERRORS = (400, 404, 429, 500, 503)
 _INTRADAY = f'At most {MAX_INTRADAY_DAYS} days of intraday candles per request.'
+
+_PAST_OPTION = (
+    f"For {', '.join(CONTRACTS)}, from {FIRST_OPTION_DAY.year} on. At most {MAX_DAYS} days per request, finished days "
+    "only. Dhan's data reaches 10 strikes from the market for the nearest weekly and monthly expiry and 3 strikes for "
+    "the two after them. `gaps` lists every period without data and why (`to` is exclusive); prices are never filled "
+    "in. Volatility (in percent) and greeks are computed from the close, and null where that is not possible: a price "
+    "below the exercise value, or an index that has stopped for the day.")
 
 _MARKET_HOURS = (
     'Hours are continuous trading in IST; the pre-open and closing auctions are not included. Since 7 December 2026, '
@@ -310,6 +322,14 @@ OPERATIONS = {
         'ohlc_data', 'Candles between two dates', Ohlc, _OHLC_ERRORS, description=_INTRADAY, query=(
             _query('interval', {'type': 'string', 'enum': [DAILY, *INTRADAY_INTERVALS], 'default': DAILY},
                    'Daily candles, or a candle size in minutes.'),
+        )),
+    'past_option.get_past_option': Operation(
+        'ohlc_data', 'Past candles with greeks for one option contract', PastOption, _OHLC_ERRORS,
+        description=_PAST_OPTION, query=(
+            _query('from_date', DATE, 'First day, inclusive. Default: the same day as to_date.'),
+            _query('to_date', DATE, "Last day, inclusive. Default: the contract's last finished trading day."),
+            _query('interval', {'type': 'string', 'enum': list(INTERVALS), 'default': DEFAULT_INTERVAL},
+                   'Candle size in minutes.'),
         )),
     'market.get_market_status': Operation(
         'market_calendar', 'Whether the market is open now', MarketStatus, (404, 500), description=_MARKET_HOURS),

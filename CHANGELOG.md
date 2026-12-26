@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Past candles for one index option contract, since 2022: `GET /api/v1/past-option/{symbol}/{expiry}/{strike}/{option_type}`, for NIFTY, BANKNIFTY, FINNIFTY and SENSEX, with open interest, the index, implied volatility and greeks. Dhan's own data goes by distance from the market; the gateway follows the contract through it and lists every period without data in `gaps`.
+- `GatewayClient.past_option()` and the MCP tool `get_past_option`.
+- The demo has made-up past contracts.
+
 ## [0.5.0] - 2026-12-26
 
 ### Added

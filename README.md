@@ -128,6 +128,7 @@ The server refuses to start if `GATEWAY_API_KEY` is missing or shorter than 32 c
 | GET | `/api/v1/ohlc/daily/{symbol}?from_date=&to_date=` | Daily candles. Defaults: last 30 days. |
 | GET | `/api/v1/ohlc/intraday/{symbol}?interval=&from_date=&to_date=` | Intraday candles (`interval` = 1, 5, 15, 25 or 60 minutes). Default: today. Max 90 days per request. |
 | GET | `/api/v1/ohlc/historical/{symbol}/{from_date}/{to_date}?interval=` | Candles for a date range (`interval` = `daily` or minutes) |
+| GET | `/api/v1/past-option/{symbol}/{expiry}/{strike}/{option_type}?from_date=&to_date=&interval=` | Past candles with greeks for one index option contract, since 2022 ([details](#past-option-candles)). `interval` = 1, 5, 15 or 60 minutes, default 5. Max 14 days per request. |
 | GET | `/api/v1/market/status` | Whether NSE/BSE is open now, today's hours, previous and next trading day ([details](#market-calendar)) |
 | GET | `/api/v1/market/day/{day}` | The same for any date (`YYYY-MM-DD`), without the open/closed flags |
 | GET | `/api/v1/market/holidays?year=` | Weekday holidays and special sessions of a year. Default: the current year. |
@@ -155,6 +156,27 @@ The server refuses to start if `GATEWAY_API_KEY` is missing or shorter than 32 c
 | GET | `/openapi.json` | OpenAPI 3.1 document, for client generators |
 
 Dates are `YYYY-MM-DD` and **both ends of a range are inclusive**: `from_date=2026-12-01&to_date=2026-12-10` returns candles for the 1st through the 10th. (Dhan's own daily API excludes the end date; the gateway adjusts for that.) Ranges that include today are cached for `CACHE_OPTION_CHAIN_TTL` seconds, closed ranges for `CACHE_OHLC_TTL`.
+
+### Past option candles
+
+What did the NIFTY 25,400 call of 29 December cost on the morning of the 21st? Dhan's past option data cannot be asked that way: it goes by distance from the market ("two strikes above, nearest week"), so the contract behind it changes from minute to minute, and it does not say which expiry it is. The gateway works out where your contract was in every minute, fetches those pieces and joins them:
+
+```bash
+curl -H "X-API-Key: $KEY" "http://127.0.0.1:5003/api/v1/past-option/NIFTY/2026-12-29/25400/CE?from_date=2026-12-21&to_date=2026-12-24&interval=15"
+```
+
+The answer has `data`, a list of candles with `open`, `high`, `low`, `close`, `volume`, `open_interest`, `spot` (the index), `implied_volatility` and the greeks, and `gaps`:
+
+```json
+"gaps": [{"from": "2026-12-22T09:15", "to": "2026-12-22T10:02", "reason": "strike too far from the market"}]
+```
+
+**Check `gaps` before you trust a backtest.** Dhan has data for 10 strikes on each side of the market for the nearest weekly and the nearest monthly expiry, and 3 strikes for the two after them. When the market moves further away from your strike, there is no data until it comes back. The gateway never fills in or estimates a price; it lists each missing period in IST (`to` is exclusive) with the reason: `strike too far from the market`, `expiry too far away` or `no data from Dhan`. A candle next to a gap covers the minutes there are.
+
+- **Contracts:** NIFTY, BANKNIFTY, FINNIFTY and SENSEX since 2022. If the expiry was not one, the error names the nearest ones.
+- **Days:** finished days only, at most 14 (calendar) days per request. A day takes 1 to about 12 requests to Dhan, so an uncached fortnight takes some 10 to 20 seconds; the rate limiter is shared with the other candle routes. Fetched days are cached for `CACHE_OHLC_TTL`.
+- **Volatility and greeks** are computed from the candle's close with Black-Scholes, an interest rate of 10% (which reproduces Dhan's own figures on most days) and expiry at 15:30, in the units of the live chain. They are `null` when the price has no valid volatility (below its exercise value, as deep in-the-money options often are), and after 15:30, when options trade on but the index has stopped.
+- Dhan's [terms](https://dhan.co/terms-and-conditions/) restrict collecting its data for other purposes than using Dhan. The gateway keeps no archive; check the terms before you build one.
 
 ### Symbols
 
@@ -270,7 +292,7 @@ with GatewayClient() as gateway:  # reads DHAN_GATEWAY_URL (default http://127.0
     strike = gateway.strike_by_delta("NIFTY", expiry, 0.3, "CE")["strike_price"]
 ```
 
-Methods: `option_chain`, `strike_by_delta`, `expiry_dates`, `underlying_price`, `ohlc_daily`, `ohlc_intraday`, `ohlc_historical`, `token_status`, `symbols`, `market_status`, `market_day`, `market_holidays` and `health`. Each returns the `data` object of the response, except `health()`, which returns the full `/health` body (also when it reports `unhealthy`); dates can be `datetime.date` or `YYYY-MM-DD` strings. Errors are subclasses of `GatewayError`: `BadRequestError` (400), `AuthenticationError` (401), `NotFoundError` (404), `RateLimitedError` (429, with `retry_after` in seconds), `NoTokenError` (503, no valid Dhan token) and `GatewayUnavailableError` (other 5xx, redirects, connection failures). `symbols()` needs a gateway newer than 0.1.0 and raises `NotFoundError` on older ones; the three `market_` methods need one newer than 0.3.0.
+Methods: `option_chain`, `strike_by_delta`, `expiry_dates`, `underlying_price`, `ohlc_daily`, `ohlc_intraday`, `ohlc_historical`, `past_option`, `token_status`, `symbols`, `market_status`, `market_day`, `market_holidays` and `health`. Each returns the `data` object of the response, except `health()`, which returns the full `/health` body (also when it reports `unhealthy`); dates can be `datetime.date` or `YYYY-MM-DD` strings. Errors are subclasses of `GatewayError`: `BadRequestError` (400), `AuthenticationError` (401), `NotFoundError` (404), `RateLimitedError` (429, with `retry_after` in seconds), `NoTokenError` (503, no valid Dhan token) and `GatewayUnavailableError` (other 5xx, redirects, connection failures). `symbols()` needs a gateway newer than 0.1.0 and raises `NotFoundError` on older ones; the three `market_` methods need one newer than 0.3.0, `past_option()` one newer than 0.5.0.
 
 ## Configuration
 

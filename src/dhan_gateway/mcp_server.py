@@ -254,6 +254,38 @@ def get_ohlc_historical(
 
 
 @mcp.tool(annotations=READ_ONLY)
+def get_past_option(
+    symbol: Annotated[Literal['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'SENSEX'], Field(description="Index")],
+    expiry: Annotated[date, Field(description="Expiry date of the contract, YYYY-MM-DD, past or coming")],
+    strike: Annotated[int, Field(description="Strike price")],
+    option_type: Annotated[Literal['CE', 'PE'], Field(description="CE for a call, PE for a put")],
+    from_date: Annotated[date | None, Field(description="First day, YYYY-MM-DD. Default: same as to_date.")] = None,
+    to_date: Annotated[date | None, Field(
+        description="Last day, YYYY-MM-DD, inclusive. Default: the contract's last finished trading day.",
+    )] = None,
+    interval: Annotated[Literal['1', '5', '15', '60'], Field(
+        description="Candle size in minutes, as a string",
+    )] = '15',
+) -> dict[str, Any]:
+    """Get past candles with greeks for one index option contract, since 2022.
+
+    At most 14 days per request, finished days only. If `expiry` is not an expiry date, the error names
+    the nearest ones.
+
+    Returns `count` and `data`: a list of candles, each with `timestamp` (Unix epoch seconds; convert it
+    in Asia/Kolkata), `open`, `high`, `low`, `close`, `volume`, `open_interest`, `spot` (the index),
+    `implied_volatility` in percent, `delta`, `gamma`, `theta` and `vega`. The last five are null where
+    the price has no valid volatility.
+
+    Dhan has data only near the market: 10 strikes each side for the nearest expiry, 3 for later ones.
+    `gaps` lists every period without data and why. Mention gaps that matter for the question; never
+    fill them in.
+    """
+    return _get(f"/past-option/{symbol}/{expiry.isoformat()}/{strike}/{option_type}",
+                {'interval': interval, **_date_params(from_date, to_date)})
+
+
+@mcp.tool(annotations=READ_ONLY)
 def get_market_status(
     day: Annotated[date | None, Field(description="A date, YYYY-MM-DD. Omit for the status right now.")] = None,
 ) -> dict[str, Any]:

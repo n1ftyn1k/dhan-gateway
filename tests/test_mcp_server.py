@@ -18,7 +18,7 @@ REPO = Path(__file__).resolve().parent.parent
 
 TOOLS = {
     "get_option_chain", "find_strike_by_delta", "get_expiry_dates", "get_underlying_price",
-    "get_ohlc_daily", "get_ohlc_intraday", "get_ohlc_historical", "get_token_status",
+    "get_ohlc_daily", "get_ohlc_intraday", "get_ohlc_historical", "get_past_option", "get_token_status",
     "get_market_status", "get_market_holidays",
 }
 
@@ -104,6 +104,12 @@ def test_lists_exactly_the_read_only_tools():
     ("get_ohlc_historical",
      {"symbol": "NIFTY", "from_date": "2026-12-01", "to_date": "2026-12-10", "interval": "60"},
      "/ohlc/historical/NIFTY/2026-12-01/2026-12-10", {"interval": "60"}),
+    ("get_past_option", {"symbol": "NIFTY", "expiry": "2026-06-30", "strike": 25000, "option_type": "CE"},
+     "/past-option/NIFTY/2026-06-30/25000/CE", {"interval": "15"}),
+    ("get_past_option", {"symbol": "NIFTY", "expiry": "2026-06-30", "strike": 25000, "option_type": "PE",
+                         "from_date": "2026-06-24", "to_date": "2026-06-26", "interval": "60"},
+     "/past-option/NIFTY/2026-06-30/25000/PE",
+     {"from_date": "2026-06-24", "to_date": "2026-06-26", "interval": "60"}),
     ("get_token_status", None, "/auth/status", None),
     ("get_market_status", None, "/market/status", None),
     ("get_market_status", {"day": "2026-12-25"}, "/market/day/2026-12-25", None),
@@ -210,7 +216,7 @@ def test_strikes_around_atm_without_an_underlying_price_returns_the_full_chain(g
     assert "strikes_around_atm was not applied" in data["note"]
 
 
-@pytest.mark.parametrize("name", ["get_ohlc_daily", "get_ohlc_intraday", "get_ohlc_historical"])
+@pytest.mark.parametrize("name", ["get_ohlc_daily", "get_ohlc_intraday", "get_ohlc_historical", "get_past_option"])
 def test_ohlc_tools_describe_the_candles(name):
     tools = {tool.name: tool for tool in _session(lambda client: client.list_tools()).tools}
     for word in ("timestamp", "epoch seconds", "Asia/Kolkata", "open", "high", "low", "close", "volume"):

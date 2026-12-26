@@ -33,6 +33,7 @@ MARKET_URLS = [
     "/api/v1/ohlc/daily/NIFTY",
     "/api/v1/ohlc/intraday/NIFTY?interval=5",
     "/api/v1/ohlc/historical/NIFTY/2026-11-01/2026-11-10",
+    "/api/v1/past-option/NIFTY/2026-12-01/25000/CE",
 ]
 OTHER_URLS = ["/", "/health", "/ready", "/liveness", "/metrics", "/metrics/prometheus", "/api/v1/auth/status",
               "/api/v1/market/status", "/api/v1/market/day/2026-12-25", "/api/v1/market/holidays"]
@@ -236,7 +237,7 @@ class TestRequestsMatch:
                 explicit = get({**fixed, name: parameter["schema"]["default"]})
                 assert without.get_json()["data"] == explicit.get_json()["data"]
             checked += 1
-        assert checked == 8
+        assert checked == 11
 
     @pytest.mark.parametrize("option_type", ["CE", "PE"])
     def test_documented_option_types(self, client, auth_headers, upstream, spec, option_type):

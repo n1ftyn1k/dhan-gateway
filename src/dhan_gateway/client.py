@@ -411,6 +411,23 @@ class GatewayClient:
         """
         return self._get("api/v1/ohlc/historical", symbol, from_date, to_date, params={"interval": interval})
 
+    def past_option(self, symbol: str, expiry: DateLike, strike: int, option_type: str,
+                    from_date: DateLike | None = None, to_date: DateLike | None = None,
+                    interval: int | str | None = None) -> PastOption:
+        """Past candles with Greeks for one NIFTY, BANKNIFTY, FINNIFTY or SENSEX contract, since 2022.
+
+        Check `gaps`: Dhan has data only near the market. Needs a gateway newer than 0.5.0; older ones
+        raise NotFoundError. An uncached fortnight takes the gateway some 10 to 20 seconds.
+
+        Args:
+            option_type: 'CE' or 'PE'.
+            from_date: Default: the same day as `to_date`. At most 14 days per request.
+            to_date: Default: the contract's last finished trading day.
+            interval: Candle size in minutes: 1, 5 (the gateway's default), 15 or 60.
+        """
+        return self._get("api/v1/past-option", symbol, expiry, strike, option_type,
+                         params={"from_date": from_date, "to_date": to_date, "interval": interval})
+
     def token_status(self) -> TokenStatus:
         """State of the gateway's Dhan token. Never contains the token itself."""
         return self._get("api/v1/auth/status")
