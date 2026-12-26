@@ -1,5 +1,7 @@
 # Past option candles
 
+Needs a gateway newer than 0.5.0 and Dhan's [Data API plan](https://docs.dhanhq.co/pricing).
+
 What did the NIFTY 25,400 call of 29 December cost on the morning of the 21st? Dhan's past option data cannot be asked that way: it goes by distance from the market ("two strikes above, nearest week"), so the contract behind it changes from minute to minute, and it does not say which expiry it is. The gateway works out where your contract was in every minute, fetches those pieces and joins them:
 
 ```bash

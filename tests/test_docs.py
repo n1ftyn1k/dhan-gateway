@@ -13,16 +13,19 @@ PAGES = [*PYPI_PAGES, ROOT / "SECURITY.md", ROOT / "CONTRIBUTING.md", *sorted((R
 
 
 def _prose(page: Path) -> str:
-    return re.sub(r"^```.*?^```", "", page.read_text(), flags=re.M | re.S)
+    """The page without code."""
+    return re.sub(r"^ *```.*?^ *```|`[^`\n]+`", "", page.read_text(), flags=re.M | re.S)
 
 
 def _links(page: Path) -> list[str]:
-    return re.findall(r"\]\(([^)\s]+)\)", _prose(page))
+    """Targets of Markdown links and pictures, reference definitions and HTML attributes."""
+    found = re.findall(r'\]\(([^)\s]+)[^)]*\)|^\[[^\]]+\]: *(\S+)|(?:src|href)="([^"]+)"', _prose(page), re.M)
+    return ["".join(groups) for groups in found]
 
 
 def _anchors(page: Path) -> set[str]:
     """The anchors GitHub gives the headings of a page."""
-    headings = re.findall(r"^#+ (.+)$", _prose(page), re.M)
+    headings = re.findall(r"^#+ (.+)$", re.sub(r"^ *```.*?^ *```", "", page.read_text(), flags=re.M | re.S), re.M)
     return {re.sub(r"[^\w\- ]", "", heading.lower()).replace(" ", "-") for heading in headings}
 
 

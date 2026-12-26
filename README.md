@@ -11,7 +11,7 @@
 
 ![Without a gateway, each script logs in to Dhan by itself and its new token ends the other scripts' sessions. With dhan-gateway, all of them share one token, one cache and one rate limiter.](https://raw.githubusercontent.com/n1ftyn1k/dhan-gateway/main/docs/images/overview.svg)
 
-Dhan allows one active token per account, and it expires after 24 hours. The option chain allows one request every 3 seconds for all your programs together. With the gateway, ten programs watching the NIFTY chain cost Dhan one request a minute, and none of them sees your PIN. If a renewal fails, the gateway tries again and tells you by email, Telegram or webhook.
+Dhan allows one active token per account, and it expires after 24 hours. The option chain allows one request every 3 seconds for all your programs together. With the gateway, ten programs watching the NIFTY chain cost Dhan one request a minute, and none of them sees your PIN. If a renewal fails, it can alert you by email, Telegram or webhook, once you [set one up](https://github.com/n1ftyn1k/dhan-gateway/blob/main/docs/configuration.md).
 
 > Unofficial. Not affiliated with or endorsed by Dhan / Raise Securities. Not financial advice. Use at your own risk; you are responsible for compliance with Dhan's terms and SEBI rules.
 
@@ -20,12 +20,14 @@ Dhan allows one active token per account, and it expires after 24 hours. The opt
 | You want | Ask |
 | --- | --- |
 | The option chain with Greeks | `/api/v1/option-chain/NIFTY` |
+| Its expiry dates | `/api/v1/expiry-dates/NIFTY` |
 | The 30-delta call of an expiry | `/api/v1/strike-by-delta/NIFTY/<expiry>/0.3/CE` |
-| Daily or intraday candles of an index or F&O stock | `/api/v1/ohlc/daily/NIFTY` |
+| Daily candles of an index or F&O stock | `/api/v1/ohlc/daily/NIFTY` |
+| Candles of 1 to 60 minutes | `/api/v1/ohlc/intraday/NIFTY?interval=15` |
 | Whether the market is open, and the next trading day | `/api/v1/market/status` |
 | Past candles with Greeks of one NIFTY, BANKNIFTY, FINNIFTY or SENSEX option, since 2022 ([coverage and gaps](https://github.com/n1ftyn1k/dhan-gateway/blob/main/docs/past-options.md)); from 0.6.0 | `/api/v1/past-option/NIFTY/<expiry>/<strike>/CE?from_date=...&to_date=...` |
 
-Also expiry dates, spot prices, symbol search and Prometheus metrics: [all endpoints](https://github.com/n1ftyn1k/dhan-gateway/blob/main/docs/api.md). It cannot place orders.
+Also spot prices, symbol search and Prometheus metrics: [all endpoints](https://github.com/n1ftyn1k/dhan-gateway/blob/main/docs/api.md). It cannot place orders.
 
 ## Try it without a Dhan account
 
@@ -40,11 +42,11 @@ uvx --from "dhan-gateway[server]" dhan-gateway --demo
 In a second terminal:
 
 ```bash
-export KEY=demo-key-for-made-up-prices-only
-curl -H "X-API-Key: $KEY" http://127.0.0.1:5003/api/v1/option-chain/NIFTY
+export DHAN_GATEWAY_API_KEY=demo-key-for-made-up-prices-only
+curl -H "X-API-Key: $DHAN_GATEWAY_API_KEY" http://127.0.0.1:5003/api/v1/option-chain/NIFTY
 ```
 
-Each strike has a call and a put (shortened here):
+The answer has a call and a put for every strike in `data.option_chain`. One of them, shortened:
 
 ```json
 {"strikePrice": 9800.0,
@@ -52,11 +54,17 @@ Each strike has a call and a put (shortened here):
  "pe": {"lastPrice": 58.65, "delta": -0.46844, "theta": -5.12664, "openInterest": 2882600}}
 ```
 
-The demo knows NIFTY, BANKNIFTY, FINNIFTY and SENSEX, with NIFTY near 10,000: never trade or backtest on it. To click through the API, open <http://127.0.0.1:5003/docs>, sign in with the same key, and enter it once more under **Authorize**.
+The demo knows NIFTY, BANKNIFTY, FINNIFTY and SENSEX, with NIFTY near 10,000: never trade or backtest on it. To click through the API, open <http://127.0.0.1:5003/docs>, sign in with the same key, and enter it once more under **Authorize**. Stop the demo with Ctrl+C before you start the real gateway.
 
 ## Quickstart
 
-You need Docker, your Dhan client ID and PIN, and [TOTP enabled on your Dhan account](https://github.com/n1ftyn1k/dhan-gateway/blob/main/docs/totp-setup.md). The gateway holds credentials that can open a trading session: run it on a machine you control, and run only one.
+You need:
+
+- Docker
+- your Dhan client ID and PIN, and [TOTP enabled on your Dhan account](https://github.com/n1ftyn1k/dhan-gateway/blob/main/docs/totp-setup.md)
+- Dhan's [Data API plan](https://docs.dhanhq.co/pricing) (₹499 a month plus tax in December 2026): Dhan's option chain and candles need it. The gateway itself is free.
+
+The gateway holds credentials that can open a trading session. Run it on a machine you control, and only one per Dhan account.
 
 ```bash
 git clone https://github.com/n1ftyn1k/dhan-gateway.git && cd dhan-gateway
@@ -73,19 +81,19 @@ docker compose up -d
 It fetches its first token within seconds and a new one every morning at 07:15 IST:
 
 ```bash
-export KEY=<your GATEWAY_API_KEY>
-curl -H "X-API-Key: $KEY" http://127.0.0.1:5003/api/v1/auth/status
-curl -H "X-API-Key: $KEY" http://127.0.0.1:5003/api/v1/option-chain/NIFTY
+export DHAN_GATEWAY_API_KEY='your GATEWAY_API_KEY'
+curl -H "X-API-Key: $DHAN_GATEWAY_API_KEY" http://127.0.0.1:5003/api/v1/auth/status
+curl -H "X-API-Key: $DHAN_GATEWAY_API_KEY" http://127.0.0.1:5003/api/v1/option-chain/NIFTY
 ```
 
-Without Docker (Linux, macOS, WSL), run `pip install "dhan-gateway[server]"`, then `dhan-gateway` in the folder with `.env`.
+Without Docker (Linux, macOS, WSL), run `pip install "dhan-gateway[server]"`, then `dhan-gateway` in the folder with your `.env` (made from [`.env.example`](https://github.com/n1ftyn1k/dhan-gateway/blob/main/.env.example)).
 
 It listens on your own machine only. The API key also controls token renewal, so give it only to programs you trust, and [read this before you open the gateway to a network](https://github.com/n1ftyn1k/dhan-gateway/blob/main/SECURITY.md#running-it-safely).
 
 ## Ask Claude
 
 ```bash
-claude mcp add dhan-gateway -e DHAN_GATEWAY_API_KEY=<your GATEWAY_API_KEY> -- uvx dhan-gateway-mcp
+claude mcp add dhan-gateway -e DHAN_GATEWAY_API_KEY="$DHAN_GATEWAY_API_KEY" -- uvx dhan-gateway-mcp
 ```
 
 Then ask, for example:

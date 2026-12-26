@@ -1,6 +1,6 @@
 # API
 
-REST endpoints of the gateway. The running gateway also serves this as [OpenAPI and Swagger UI](#openapi-and-swagger-ui).
+REST endpoints of the gateway. Option chains and candles need Dhan's [Data API plan](https://docs.dhanhq.co/pricing). The running gateway also serves this as [OpenAPI and Swagger UI](#openapi-and-swagger-ui).
 
 ## Authentication
 
@@ -27,9 +27,9 @@ The server refuses to start if `GATEWAY_API_KEY` is missing or shorter than 32 c
 | GET | `/api/v1/strike-by-delta/{symbol}/{expiry}/{target_delta}/{option_type}` | Strike closest to a delta. `target_delta` is a decimal, `0 < delta ≤ 1`: `0.3` means "30 delta" (`30` is rejected). The sign is ignored. `option_type` is `CE` or `PE`. |
 | GET | `/api/v1/symbols?q=&type=&limit=` | Search the symbols the routes above and below accept. `q` is a prefix of the symbol or name, `type` is `index` or `stock`, `limit` is 1 to 50 (default 50). |
 | GET | `/api/v1/ohlc/daily/{symbol}?from_date=&to_date=` | Daily candles. Defaults: last 30 days. |
-| GET | `/api/v1/ohlc/intraday/{symbol}?interval=&from_date=&to_date=` | Intraday candles (`interval` = 1, 5, 15, 25 or 60 minutes). Default: today. Max 90 days per request. |
+| GET | `/api/v1/ohlc/intraday/{symbol}?interval=&from_date=&to_date=` | Intraday candles (`interval` = 1, 5, 15, 25 or 60 minutes). Default: today. `to_date` can be at most 90 days after `from_date`. |
 | GET | `/api/v1/ohlc/historical/{symbol}/{from_date}/{to_date}?interval=` | Candles for a date range (`interval` = `daily` or minutes) |
-| GET | `/api/v1/past-option/{symbol}/{expiry}/{strike}/{option_type}?from_date=&to_date=&interval=` | Past candles with greeks for one index option contract, since 2022 ([details](past-options.md)). `interval` = 1, 5, 15 or 60 minutes, default 5. Max 14 days per request. |
+| GET | `/api/v1/past-option/{symbol}/{expiry}/{strike}/{option_type}?from_date=&to_date=&interval=` | Past candles with greeks for one index option contract, since 2022. Newer than 0.5.0 ([details](past-options.md)). `interval` = 1, 5, 15 or 60 minutes, default 5. Max 14 days per request. |
 | GET | `/api/v1/market/status` | Whether NSE/BSE is open now, today's hours, previous and next trading day ([details](#market-calendar)) |
 | GET | `/api/v1/market/day/{day}` | The same for any date (`YYYY-MM-DD`), without the open/closed flags |
 | GET | `/api/v1/market/holidays?year=` | Weekday holidays and special sessions of a year. Default: the current year. |
@@ -61,7 +61,8 @@ Dates are `YYYY-MM-DD` and **both ends of a range are inclusive**: `from_date=20
 ## Examples
 
 ```bash
-export KEY=<your GATEWAY_API_KEY>
+# A demo knows only NIFTY, BANKNIFTY, FINNIFTY and SENSEX
+export KEY='your GATEWAY_API_KEY'
 
 # Any F&O stock works like an index
 curl -H "X-API-Key: $KEY" http://127.0.0.1:5003/api/v1/option-chain/RELIANCE
@@ -76,7 +77,7 @@ curl -H "X-API-Key: $KEY" "http://127.0.0.1:5003/api/v1/ohlc/daily/NIFTY?from_da
 
 ## Errors
 
-Errors are `{"success": false, "error": "..."}` with status 400 (bad input), 401 (missing/wrong gateway key), 404 (unknown symbol or route, or a date outside the market calendar), 429 (Dhan's daily data-API cap is used up; `Retry-After` gives the seconds until it resets), 503 (the gateway has no valid Dhan token) or 500 (upstream or internal failure).
+Errors are `{"success": false, "error": "..."}` with status 400 (bad input), 401 (missing/wrong gateway key), 404 (unknown symbol or route, or a date outside the market calendar), 429 (Dhan's daily data-API cap is used up, or two past-option requests are already running; `Retry-After` gives the seconds to wait), 503 (the gateway has no valid Dhan token) or 500 (upstream or internal failure).
 
 ## Symbols
 

@@ -21,7 +21,7 @@
     <path d="M160 151L278 151" stroke="#b91c1c" stroke-dasharray="5 5" marker-end="url(#r)"/>
     <path d="M160 215L278 168" stroke="#15803d" marker-end="url(#g)"/>
   </g>
-  <g font-weight="700" fill="#b91c1c" font-size="20" text-anchor="middle"><text x="219" y="117">&#215;</text><text x="219" y="158">&#215;</text></g>
+  <g font-weight="700" fill="#b91c1c" font-size="28" text-anchor="middle"><text x="219" y="120">&#215;</text><text x="219" y="161">&#215;</text></g>
   <text x="28" y="274">Each new login ends the others' tokens.</text>
   <text x="28" y="298">Together they hit Dhan's rate limits.</text>
 
@@ -34,7 +34,7 @@
   <g text-anchor="middle">
     <text x="483" y="80">Trading bot</text><text x="483" y="130">Notebook</text><text x="483" y="180">Dashboard</text><text x="483" y="230">Claude</text>
     <text x="680" y="106" font-weight="600">dhan-gateway</text>
-    <g font-size="14"><text x="680" y="138">one token,</text><text x="680" y="157">renewed daily</text><text x="680" y="184">shared cache</text><text x="680" y="208">Dhan's rate limits</text></g>
+    <g font-size="14"><text x="680" y="138">one token,</text><text x="680" y="157">renewed daily</text><text x="680" y="184">shared cache</text><text x="680" y="208">keeps rate limits</text></g>
     <text x="852" y="156" font-weight="600">Dhan</text>
   </g>
   <g stroke="#15803d" stroke-width="2" fill="none">
