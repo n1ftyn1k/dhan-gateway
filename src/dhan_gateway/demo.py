@@ -319,18 +319,20 @@ def _chain(index: Index, expiry: date) -> dict[str, Any]:
     day = datetime.fromtimestamp(minute * 60, IST).date()
     session = _trades(day)[1]
     yesterday = _last_minute(session.start - 1, day - timedelta(days=1))
+    day_before = datetime.fromtimestamp(yesterday * 60, IST).date()
     elapsed = (minute - session.start + 1) / len(session)
 
     spot = _price(index, minute)
-    centre = round(spot / index.step)
+    centre, centre_before = round(spot / index.step), round(_price(index, yesterday) / index.step)
     chain = {}
     for number in range(centre - STRIKES_EACH_SIDE, centre + STRIKES_EACH_SIDE + 1):
         strike = number * index.step
         today, before = (_options(index, strike, expires, at) for at in (minute, yesterday))
         volatility = _volatility(index, spot, strike, _years(expires, minute))
         chain[f'{strike:.6f}'] = {
-            side: _leg(index, today[i], _tick(before[i].price), volatility, abs(number - centre), elapsed,
-                       (index.security_id, day.toordinal(), expiry.toordinal(), number, i))
+            side: _leg(today[i], _tick(before[i].price), volatility, elapsed,
+                       Contract(index.security_id, expiry.toordinal(), number, i),
+                       (day.toordinal(), abs(number - centre)), (day_before.toordinal(), abs(number - centre_before)))
             for i, side in enumerate(('ce', 'pe'))
         }
     return {'last_price': spot, 'oc': chain}
@@ -350,23 +352,32 @@ def _tick(price: float) -> float:
     return round(max(round(price / TICK), 1) * TICK, 2)
 
 
-def _leg(index: Index, option: Option, previous_close: float, volatility: float, strikes_away: int, elapsed: float,
-         seed: tuple[int, ...]) -> dict[str, Any]:
+class Contract(NamedTuple):
+    security_id: int
+    expiry: int
+    number: int  # of the strike
+    side: int  # 0 call, 1 put
+
+
+def _leg(option: Option, previous_close: float, volatility: float, elapsed: float, contract: Contract,
+         today: tuple[int, int], before: tuple[int, int]) -> dict[str, Any]:
     """One side of a strike as Dhan sends it.
 
     Args:
-        strikes_away: distance from the money, in strikes.
         elapsed: the part of the session that is over, 0 to 1.
-        seed: (index, trading day, expiry, strike number, side), for the made-up quantities.
+        today: (day number, distance from the money in strikes).
+        before: the same for the previous trading day.
     """
-    _, _, expiry, number, side = seed
     price = _tick(option.price)
-    half_spread = _tick(price * 0.002 + TICK * strikes_away / 10)
+    half_spread = _tick(price * 0.002 + TICK * today[1] / 10)
     bid = max(round(price - half_spread, 2), 0)
-    interest = math.exp(-(strikes_away / 9) ** 2)
 
-    def lots(most: float, salt: int) -> int:
-        return LOT * round(most * interest * (0.7 + 0.6 * _hash(*seed, salt)))
+    def lots(most: float, when: tuple[int, int], salt: int) -> int:
+        day, strikes_away = when
+        return LOT * round(most * math.exp(-(strikes_away / 9) ** 2) * (0.7 + 0.6 * _hash(*contract, day, salt)))
+
+    def quantity(salt: int) -> int:
+        return LOT * (1 + int(40 * _hash(*contract, today[0], salt)))
 
     return {
         'average_price': _tick((price + previous_close) / 2),
@@ -378,15 +389,16 @@ def _leg(index: Index, option: Option, previous_close: float, volatility: float,
         },
         'implied_volatility': volatility * 100,
         'last_price': price,
-        'oi': lots(60_000, 1),
+        'oi': lots(60_000, today, 1),
         'previous_close_price': previous_close,
-        'previous_oi': lots(55_000, 2),
-        'previous_volume': lots(900_000, 3),
+        'previous_oi': lots(60_000, before, 1),
+        'previous_volume': lots(900_000, before, 2),
         # Unique within an index, and the same for a contract from day to day
-        'security_id': index.security_id * 1_000_000 + expiry % 1000 * 200 + number % 100 * 2 + side,
+        'security_id': (contract.security_id * 1_000_000 + contract.expiry % 1000 * 200 + contract.number % 100 * 2
+                        + contract.side),
         'top_ask_price': round(price + half_spread, 2),
-        'top_ask_quantity': LOT * (1 + int(40 * _hash(*seed, 4))),
+        'top_ask_quantity': quantity(3),
         'top_bid_price': bid,
-        'top_bid_quantity': LOT * (1 + int(40 * _hash(*seed, 5))) if bid else 0,
-        'volume': lots(900_000 * elapsed, 6),
+        'top_bid_quantity': quantity(4) if bid else 0,
+        'volume': lots(900_000 * elapsed, today, 2),
     }

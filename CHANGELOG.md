@@ -9,13 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Demo mode: `dhan-gateway --demo` runs the gateway on made-up prices for NIFTY, BANKNIFTY, FINNIFTY and SENSEX, without a Dhan account or any settings. Routes, cache, rate limiter, metrics, API docs, client and MCP server work as usual; token actions answer 403. Responses with made-up data carry `"demo": true`, `GatewayClient` warns once, and MCP results start with a note. A demo does not read the credentials, database, cache or notification settings of a real installation, and no setting can turn a real gateway into a demo.
+- Demo mode: `dhan-gateway --demo` runs the gateway on made-up prices for NIFTY, BANKNIFTY, FINNIFTY and SENSEX, without a Dhan account or any settings. Routes, cache, rate limiter, metrics, API docs, client and MCP server work as usual; token actions answer 403. Responses with made-up data carry `"demo": true`, `GatewayClient` warns once, and MCP results start with a note. A demo does not use the credentials, database, cache or notification settings of a real installation, and no setting can turn a real gateway into a demo.
 - `dhan-gateway --help`.
 
 ### Changed
 
 - `dhan-gateway` refuses unknown arguments; it used to ignore them.
 - The gateway refuses to start with the public demo key as `GATEWAY_API_KEY`.
+- The OpenAPI document describes what only a demo sends: the optional `demo` property and a 403 for the token actions.
 
 ## [0.4.0] - 2026-12-23
 

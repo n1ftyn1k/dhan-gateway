@@ -172,7 +172,7 @@ def gunicorn_args(demo: bool = False) -> list:
     The access log format omits the query string and referer, which can carry
     the consent flow's tokenId.
     """
-    return [
+    arguments = [
         '--workers', '1',
         '--threads', os.getenv('GUNICORN_THREADS', '4'),
         '--bind', f'{config.SERVICE_HOST}:{config.SERVICE_PORT}',
@@ -180,8 +180,13 @@ def gunicorn_args(demo: bool = False) -> list:
         '--access-logfile', '-',
         '--access-logformat', '%(h)s %(t)s "%(m)s %(U)s %(H)s" %(s)s %(b)s "%(a)s"',
         '--error-logfile', '-',
-        'dhan_gateway.demo_wsgi:app' if demo else 'dhan_gateway.wsgi:app',
     ]
+    if demo:
+        from gunicorn import config as gunicorn_config
+        # Since 25.1 every gunicorn of a user replaces the same control socket: leave a real gateway's alone
+        if 'control_socket_disable' in gunicorn_config.make_settings():
+            arguments.append('--no-control-socket')
+    return [*arguments, 'dhan_gateway.demo_wsgi:app' if demo else 'dhan_gateway.wsgi:app']
 
 
 DEMO_BANNER = """

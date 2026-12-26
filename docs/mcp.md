@@ -16,7 +16,7 @@ MCP client (Claude)  --stdio-->  dhan-gateway-mcp  --HTTP + X-API-Key-->  dhan-g
 
 ## Try it on made-up data
 
-No Dhan account yet? Start a demo gateway (0.5.0 and newer) in one terminal:
+No Dhan account yet? You need `dhan-gateway` and `dhan-gateway-mcp` 0.5.0 or newer: older versions do not tell the assistant that the data is made up. Start a demo gateway in one terminal:
 
 ```bash
 uvx --from "dhan-gateway[server]" dhan-gateway --demo

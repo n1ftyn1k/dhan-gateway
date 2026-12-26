@@ -9,12 +9,13 @@ import sys
 import time
 from collections import namedtuple
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
 import requests
+from gunicorn import config as gunicorn_config
 
 from dhan_gateway import app as app_module
 from dhan_gateway import config as config_module
@@ -22,6 +23,7 @@ from dhan_gateway import demo
 from dhan_gateway.cache_manager import cache_manager
 from dhan_gateway.config import DEMO_API_KEY, DEMO_ENVIRONMENT, Config, ConfigError
 from dhan_gateway.dhanhq_client import dhanhq_client
+from dhan_gateway.market_calendar import LAST_DAY
 from tests.contract import check_response
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -60,11 +62,14 @@ RATE_LIMIT_OPTION_CHAIN_SECONDS=0
 # Loaded by every Python process of the test server: notes and refuses outgoing connections
 BLOCK_NETWORK = """
 import os, socket
-def refuse(self, address):
+def refuse(target):
     with open(os.environ["CONNECTION_LOG"], "a") as log:
-        print(address, file=log)
+        print(target, file=log)
     raise ConnectionRefusedError("blocked by the test")
-socket.socket.connect = socket.socket.connect_ex = refuse
+def look_up(host, *args, real=socket.getaddrinfo, **kwargs):
+    return real(host, *args, **kwargs) if host == "127.0.0.1" else refuse(host)
+socket.getaddrinfo = look_up
+socket.socket.connect = socket.socket.connect_ex = lambda self, address: refuse(address)
 """
 
 Server = namedtuple("Server", "url directory process log connections")
@@ -173,6 +178,18 @@ class TestStart:
         finally:
             stop(running)
 
+    def test_a_demo_leaves_the_control_socket_of_a_real_gateway_alone(self, tmp_path):
+        """gunicorn 25.1 and newer replaces ~/.gunicorn/gunicorn.ctl, whoever made it."""
+        (tmp_path / ".gunicorn").mkdir()
+        (tmp_path / ".gunicorn" / "gunicorn.ctl").write_text("the real gateway's")
+        stop(start(tmp_path, "--demo"))
+        assert (tmp_path / ".gunicorn" / "gunicorn.ctl").read_text() == "the real gateway's"
+
+    def test_older_gunicorn_versions_do_not_get_the_socket_option(self, monkeypatch):
+        settings = {name: value for name, value in gunicorn_config.make_settings().items() if "control" not in name}
+        monkeypatch.setattr(gunicorn_config, "make_settings", lambda: settings)
+        assert "--no-control-socket" not in app_module.gunicorn_args(demo=True)
+
     def test_unknown_arguments_are_refused(self, monkeypatch):
         monkeypatch.setattr(os, "execvp", lambda *args: pytest.fail("started a server"))
         with pytest.raises(SystemExit) as error:
@@ -237,17 +254,20 @@ class TestRoutes:
             symbol = "NIFTY" if "{expiry}" in path else values["symbol"]
             url = path.format(**{**values, "symbol": symbol}) + ("?interval=5" if "/intraday/" in path else "")
             response = get(server, url)
-            assert response.status_code == 200, f"{url}: {response.text}"
+            outdated = path in ("/api/v1/market/status", "/api/v1/market/holidays") and date.today() > LAST_DAY
+            assert response.status_code == (404 if outdated else 200), f"{url}: {response.text}"
             check_response(spec, path, "GET", Answer(response))
             checked += 1
         assert checked >= 15
         assert not server.connections.exists(), server.connections.read_text()
 
     def test_the_shape_of_real_responses_is_unchanged(self, server):
-        chain = get(server, "/api/v1/option-chain/BANKNIFTY").json()
+        # Not the nearest expiry: on its last day, delta jumps from strike to strike
+        expiry = get(server, "/api/v1/expiry-dates/BANKNIFTY").json()["data"]["expiry_dates"][1]
+        chain = get(server, f"/api/v1/option-chain/BANKNIFTY/{expiry}").json()
         assert 19000 < chain["data"]["underlying_price"] < 21000
         assert len(chain["data"]["option_chain"]) == 81
-        found = get(server, f"/api/v1/strike-by-delta/BANKNIFTY/{chain['data']['expiry']}/0.3/PE").json()["data"]
+        found = get(server, f"/api/v1/strike-by-delta/BANKNIFTY/{expiry}/0.3/PE").json()["data"]
         assert found["details"]["actual_delta"] == pytest.approx(-0.3, abs=0.1)
 
     def test_ten_requests_for_one_chain_cost_one_upstream_call(self, server):
