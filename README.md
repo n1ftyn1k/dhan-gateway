@@ -126,6 +126,7 @@ with GatewayClient() as gateway:  # reads DHAN_GATEWAY_URL and DHAN_GATEWAY_API_
 | --- | --- |
 | [API](https://github.com/n1ftyn1k/dhan-gateway/blob/main/docs/api.md) | Every endpoint, symbols, market calendar, errors, OpenAPI |
 | [Past option candles](https://github.com/n1ftyn1k/dhan-gateway/blob/main/docs/past-options.md) | What is covered, gaps, how exact it is |
+| [DH-905 on Dhan's expired options API](https://github.com/n1ftyn1k/dhan-gateway/blob/main/docs/dh-905-expired-options.md) | Why Dhan refuses the request, and a script that works without the gateway |
 | [Python client and `dhan-token`](https://github.com/n1ftyn1k/dhan-gateway/blob/main/docs/python.md) | Typed client, and the token for your own code |
 | [Claude and other MCP clients](https://github.com/n1ftyn1k/dhan-gateway/blob/main/docs/mcp.md) | Setup and tool reference |
 | [Configuration](https://github.com/n1ftyn1k/dhan-gateway/blob/main/docs/configuration.md) | Every setting, how renewal works, limitations |
