@@ -7,7 +7,7 @@
 
 **One Dhan login for all your trading scripts.** dhan-gateway is a small self-hosted server that renews your DhanHQ access token every day and gives your bots, notebooks, dashboards and AI assistants NSE and BSE option chains with Greeks, strike-by-delta and candles over a simple REST API. NIFTY, BANKNIFTY, FINNIFTY, SENSEX and every F&O stock.
 
-[Try the demo](#try-it-without-a-dhan-account) · [Quickstart](#quickstart) · [API](https://github.com/n1ftyn1k/dhan-gateway/blob/main/docs/api.md) · [Claude / MCP](https://github.com/n1ftyn1k/dhan-gateway/blob/main/docs/mcp.md) · [All docs](#documentation)
+[Try the demo](#try-it-without-a-dhan-account) · [Quickstart](#quickstart) · [Past option prices](#past-prices-of-one-option-contract) · [API](https://github.com/n1ftyn1k/dhan-gateway/blob/main/docs/api.md) · [Claude / MCP](https://github.com/n1ftyn1k/dhan-gateway/blob/main/docs/mcp.md) · [All docs](#documentation)
 
 ![Without a gateway, each script logs in to Dhan by itself and its new token ends the other scripts' sessions. With dhan-gateway, all of them share one token, one cache and one rate limiter.](https://raw.githubusercontent.com/n1ftyn1k/dhan-gateway/main/docs/images/overview.svg)
 
@@ -25,9 +25,29 @@ Dhan allows one active token per account, and it expires after 24 hours. The opt
 | Daily candles of an index or F&O stock | `/api/v1/ohlc/daily/NIFTY` |
 | Candles of 1 to 60 minutes | `/api/v1/ohlc/intraday/NIFTY?interval=15` |
 | Whether the market is open, and the next trading day | `/api/v1/market/status` |
-| Past candles with Greeks of one NIFTY, BANKNIFTY, FINNIFTY or SENSEX option, since 2022 (SENSEX: May 2023; [coverage and gaps](https://github.com/n1ftyn1k/dhan-gateway/blob/main/docs/past-options.md)) | `/api/v1/past-option/NIFTY/<expiry>/<strike>/CE?from_date=...&to_date=...` |
+| [Past candles with Greeks](#past-prices-of-one-option-contract) of one index option contract | `/api/v1/past-option/NIFTY/<expiry>/<strike>/CE?from_date=...&to_date=...` |
 
 Also spot prices, symbol search and Prometheus metrics: [all endpoints](https://github.com/n1ftyn1k/dhan-gateway/blob/main/docs/api.md). It cannot place orders.
+
+## Past prices of one option contract
+
+What did the NIFTY 25,400 call of 29 December cost a week earlier? Dhan's expired options API cannot be asked that way: it goes by distance from the market, so the strike behind it keeps changing, and Dhan documents a limit of [one day per request](https://github.com/n1ftyn1k/dhan-gateway/blob/main/docs/dh-905-expired-options.md). The gateway follows the contract you name, up to 14 calendar days per request.
+
+Start the [demo](#try-it-without-a-dhan-account) or [your own gateway](#quickstart) and set `DHAN_GATEWAY_API_KEY`, then:
+
+```python
+from dhan_gateway.client import GatewayClient  # pip install dhan-gateway
+
+strike = 25400  # in the demo: 10000
+with GatewayClient() as gateway:
+    past = gateway.past_option("NIFTY", "2026-12-29", strike, "CE",
+                               from_date="2026-12-21", to_date="2026-12-24", interval=15)
+
+print(past["data"][0])  # the first candle, with open interest, index price, volatility and Greeks
+print(past["gaps"])     # the periods without data, each with the reason
+```
+
+It covers NIFTY, BANKNIFTY and FINNIFTY since 2022 and SENSEX since May 2023. How much Dhan has depends on the strike, expiry and date, and the gateway never fills in a missing price, so check `gaps` before you trust a backtest: [coverage and accuracy](https://github.com/n1ftyn1k/dhan-gateway/blob/main/docs/past-options.md).
 
 ## Try it without a Dhan account
 
