@@ -8,7 +8,7 @@ What did the NIFTY 25,400 call of 29 December cost on the morning of the 21st? D
 curl -H "X-API-Key: $KEY" "http://127.0.0.1:5003/api/v1/past-option/NIFTY/2026-12-29/25400/CE?from_date=2026-12-21&to_date=2026-12-24&interval=15"
 ```
 
-The answer has `data`, a list of candles with `open`, `high`, `low`, `close`, `volume`, `open_interest`, `spot` (the index), `implied_volatility` and the greeks, and `gaps`:
+The answer has `data`, a list of candles with `open`, `high`, `low`, `close`, `volume`, `open_interest`, `spot` (the index), `implied_volatility` and the greeks, and `gaps`, for example:
 
 ```json
 "gaps": [{"from": "2026-12-22T09:15", "to": "2026-12-22T10:02", "reason": "strike too far from the market"}]
