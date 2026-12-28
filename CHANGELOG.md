@@ -120,7 +120,7 @@ First public release.
 
 ### Security
 
-- No endpoint, CLI command or log line exposes the access token, PIN, TOTP secret or TOTP codes, at any log level; the access log omits query strings.
+- No endpoint or log line exposes the access token, PIN, TOTP secret or TOTP codes, at any log level; the access log omits query strings. The one command that prints the access token is `dhan-token get`, for use in scripts.
 - `/health` is read-only and reports nothing about the token.
 
 [Unreleased]: https://github.com/n1ftyn1k/dhan-gateway/compare/v0.6.0...HEAD
